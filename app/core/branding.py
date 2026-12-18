@@ -441,3 +441,40 @@ def render_completion_summary(
     _append_kv_rows(lines, "Severity", breakdown, width, resolved_mode, label_width=14)
     lines.append(_box_bottom(width, resolved_mode))
     return "\n".join(lines)
+
+
+def render_inventory_panel(
+    items: list[dict[str, Any]],
+    mode: OutputMode | str = OutputMode.rich,
+    width: int = PANEL_WIDTH,
+) -> str:
+    """Render informational surface inventory items (subdomains, DNS, live hosts, open ports)."""
+    resolved_mode = _resolve_mode(mode)
+    if resolved_mode == OutputMode.json or not items:
+        return ""
+
+    inner_width = width - 4
+    lines: list[str] = [_box_top("SURFACE INVENTORY", f"{len(items)} ITEM(S)", width, resolved_mode)]
+    for idx, item in enumerate(items):
+        if idx > 0:
+            lines.append(_box_divider(width, resolved_mode))
+        check_id = str(item.get("check_id") or "EGX-INV").strip()
+        title = str(item.get("title") or "Inventory Observation").strip()
+        prefix = f"• [{check_id}] "
+        title_width = max(12, inner_width - len(prefix))
+        wrapped_title = _wrap_text(title, title_width)
+        for t_idx, chunk in enumerate(wrapped_title):
+            p = prefix if t_idx == 0 else " " * len(prefix)
+            visible = f"{p}{chunk}"
+            if resolved_mode == OutputMode.rich:
+                styled = f"{style_text(p, _ANSI_CYAN, resolved_mode)}{style_text(chunk, _ANSI_BOLD_WHITE, resolved_mode)}"
+            else:
+                styled = None
+            lines.append(_box_line(visible, width, resolved_mode, styled_text=styled))
+
+        evidence = str(item.get("raw_evidence") or "").strip()
+        if evidence:
+            _append_kv_rows(lines, "Evidence", evidence, width, resolved_mode)
+
+    lines.append(_box_bottom(width, resolved_mode))
+    return "\n".join(lines)

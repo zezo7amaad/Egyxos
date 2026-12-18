@@ -419,6 +419,80 @@ def test_cli_output_modes_blocked_and_subcommands(capsys, monkeypatch) -> None:
     assert "\x1b[" not in capsys.readouterr().out
 
 
+def test_standalone_cli_commands_subdomains_vuln_http_audit_and_ports(capsys) -> None:
+    """Verify standalone subdomains, vuln, http-audit, and ports commands run only their dedicated modules."""
+    import json as _json
+    from app.cli import main as cli_main
+    from app.core.branding import PANEL_WIDTH
+
+    # 1. Subdomain enumeration (plain + json)
+    assert cli_main(["subdomains", "dvwa", "--output", "plain"]) == 0
+    sub_plain = capsys.readouterr().out
+    assert "\x1b[" not in sub_plain
+    assert "SURFACE INVENTORY" in sub_plain
+    box_lines = [ln for ln in sub_plain.splitlines() if ln.startswith(("╭", "│", "├", "╰"))]
+    assert box_lines and all(len(ln) == PANEL_WIDTH for ln in box_lines)
+
+    assert cli_main(["subdomains", "dvwa", "--output", "json"]) == 0
+    sub_json = _json.loads(capsys.readouterr().out)
+    assert [m["module_id"] for m in sub_json["modules"]] == ["egyxos-recon-passive", "egyxos-dns-inspector"]
+
+    # 2. Vulnerability scan only
+    assert cli_main(["vuln", "dvwa", "--output", "json"]) == 0
+    vuln_json = _json.loads(capsys.readouterr().out)
+    assert [m["module_id"] for m in vuln_json["modules"]] == ["egyxos-vuln-scanner"]
+    check_ids = {f["check_id"] for f in vuln_json["findings"]}
+    assert {"EGX-SQLI-001", "EGX-XSS-001"} <= check_ids
+
+    # 3. HTTP audit only
+    assert cli_main(["http-audit", "dvwa", "--output", "json"]) == 0
+    http_json = _json.loads(capsys.readouterr().out)
+    assert [m["module_id"] for m in http_json["modules"]] == [
+        "egyxos-http-probe",
+        "egyxos-header-auditor",
+        "egyxos-tls-inspector",
+    ]
+    assert any(f["check_id"] == "EGX-POL-001" for f in http_json["findings"])
+
+    # 4. Port scanning only
+    assert cli_main(["ports", "dvwa", "--output", "plain"]) == 0
+    ports_plain = capsys.readouterr().out
+    assert "SURFACE INVENTORY" in ports_plain
+    assert "8000" in ports_plain
+
+    assert cli_main(["ports", "dvwa", "--output", "json"]) == 0
+    ports_json = _json.loads(capsys.readouterr().out)
+    assert [m["module_id"] for m in ports_json["modules"]] == ["egyxos-port-inspector"]
+    assert any(f["check_id"] == "EGX-PORT-001" for f in ports_json["findings"])
+
+    # 5. Short subcommands & aliases (sub/s, v, http/h, port/p)
+    assert cli_main(["sub", "dvwa", "-o", "json"]) == 0
+    assert [m["module_id"] for m in _json.loads(capsys.readouterr().out)["modules"]] == [
+        "egyxos-recon-passive",
+        "egyxos-dns-inspector",
+    ]
+    assert cli_main(["v", "dvwa", "-o", "json"]) == 0
+    assert [m["module_id"] for m in _json.loads(capsys.readouterr().out)["modules"]] == ["egyxos-vuln-scanner"]
+    assert cli_main(["http", "dvwa", "-o", "json"]) == 0
+    assert [m["module_id"] for m in _json.loads(capsys.readouterr().out)["modules"]] == [
+        "egyxos-http-probe",
+        "egyxos-header-auditor",
+        "egyxos-tls-inspector",
+    ]
+    assert cli_main(["p", "dvwa", "-o", "json"]) == 0
+    assert [m["module_id"] for m in _json.loads(capsys.readouterr().out)["modules"]] == ["egyxos-port-inspector"]
+
+    # 6. Out-of-scope target blocked without -a, authorized with -a / --allow
+    assert cli_main(["port", "https://outside.example.com", "-o", "json"]) == 1
+    blocked_json = _json.loads(capsys.readouterr().out)
+    assert blocked_json["status"] == "BLOCKED"
+
+    assert cli_main(["port", "127.0.0.2", "-a", "-o", "json"]) == 0
+    allowed_json = _json.loads(capsys.readouterr().out)
+    assert allowed_json["session"]["status"] == "COMPLETED"
+    assert "127.0.0.2" in allowed_json["session"]["scope"]
+
+
 def test_dashboard_ui_assets_and_overview_routes() -> None:
     """Verify new floating-sidebar dashboard UI, static assets, /console, and /api/overview ranges."""
     home = client.get("/")

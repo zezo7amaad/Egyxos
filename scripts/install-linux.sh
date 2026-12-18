@@ -6,6 +6,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${REPO_DIR}/.venv"
 BIN_DIR="${HOME}/.local/bin"
 WRAPPER_PATH="${BIN_DIR}/egyxos"
+SHORT_WRAPPER_PATH="${BIN_DIR}/egx"
 
 say() {
   printf '\033[1;36m[egyxos]\033[0m %s\n' "$1"
@@ -51,7 +52,15 @@ exec "${VENV_DIR}/bin/python" -m app.cli "\$@"
 EOF
 chmod +x "${WRAPPER_PATH}"
 
-say "Installed CLI launcher at ${WRAPPER_PATH}"
+cat > "${SHORT_WRAPPER_PATH}" <<EOF
+#!/usr/bin/env bash
+exec "${VENV_DIR}/bin/python" -m app.cli "\$@"
+EOF
+chmod +x "${SHORT_WRAPPER_PATH}"
+
+[[ -f "${REPO_DIR}/egx" ]] && chmod +x "${REPO_DIR}/egx"
+
+say "Installed CLI launchers at ${WRAPPER_PATH} and ${SHORT_WRAPPER_PATH}"
 if [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
   warn "${BIN_DIR} is not currently on your PATH. Add this line to ~/.bashrc or ~/.zshrc:"
   printf '  export PATH="$HOME/.local/bin:$PATH"\n'

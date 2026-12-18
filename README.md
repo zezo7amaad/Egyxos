@@ -36,7 +36,7 @@
 ```mermaid
 flowchart LR
   Actor["Operator / Supervisor"] --> Console["Web Console & CLI"]
-  Console --> API["FastAPI REST Layer (/api/v1)"]
+  Console --> API["FastAPI REST & WebSocket Layer"]
   API --> Gov["Scope & Approval Engine"]
   API --> Chain["SHA-256 Hash-Chained Audit Log"]
   Gov -->|Authorized & Rate-Limited| Orch["Assessment Orchestrator"]
@@ -47,7 +47,7 @@ flowchart LR
   Norm --> Store[("SQLite / PostgreSQL (SQLAlchemy)")]
   Store -->|Redacted Payload| AI["Advisory AI Triage Service"]
   AI --> Store
-  Store --> Export["Report Generator (MD / HTML / JSON)"]
+  Store --> Export["Report Generator (MD / HTML / JSON / CSV / SARIF)"]
 ```
 
 ---
@@ -107,7 +107,7 @@ sudo pacman -S --needed git python python-pip
 ### 2. Clone & Install Egyxos
 
 #### Option A — Automated One-Command Linux Installer *(Recommended)*
-Creates `.venv`, installs all Python dependencies, runs the System Doctor health check, and installs the `egyxos` launcher into `~/.local/bin/egyxos`:
+Creates `.venv`, installs all Python dependencies, runs the System Doctor health check, and installs both the **`egyxos`** and short **`egx`** launchers into `~/.local/bin/`:
 
 ```bash
 git clone https://github.com/zezo7amaad/Egyxos.git
@@ -127,6 +127,14 @@ cd Egyxos
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+#### Update an Existing Installation on Linux
+```bash
+cd ~/Egyxos && \
+git pull origin main && \
+source .venv/bin/activate && \
 pip install -r requirements.txt
 ```
 
@@ -158,6 +166,18 @@ egyxos scan http://127.0.0.1:8080 \
 egyxos scan dvwa --output rich
 egyxos scan dvwa --output plain
 egyxos scan dvwa --output json > assessment-result.json
+
+# Standalone short commands (aliases: s/subdomains, v/vuln-scan, h/http-audit, p/ports)
+egx sub dvwa                     # Subdomain enumeration & DNS ownership only
+egx vuln dvwa                    # Vulnerability scan only
+egx http dvwa                    # HTTP headers, cookies & TLS audit only
+egx port dvwa                    # TCP service port scan only
+
+# Authorize an external domain outside the default lab scope with -a / --allow
+egx sub example.com -a
+egx vuln https://app.example.com -a
+egx http https://app.example.com -a
+egx port app.example.com -a
 ```
 
 #### Configure Local AI (Ollama) or Gemini API on Linux *(Optional)*
@@ -223,14 +243,20 @@ docker compose down
 
 ## CLI Reference
 
-| Command | Description |
-| :--- | :--- |
-| `egyxos serve [--host 127.0.0.1] [--port 8000] [--reload]` | Launch the FastAPI backend and multi-view web console |
-| `egyxos scan <target> [--scope ...] [--modules ...] [--rate-limit 5] [--output rich\|plain\|json]` | Run a scope-validated assessment session from the terminal |
-| `egyxos doctor [--output rich\|plain\|json]` | Execute 8 operational, database, redaction, and SHA-256 audit chain checks |
-| `egyxos modules [--output rich\|plain\|json]` | List all Core Academic and Advanced Integrated assessment engines |
-| `egyxos playbooks [--output rich\|plain\|json]` | List all 8 defensive security triage playbooks |
-| `egyxos benchmark [--output rich\|plain\|json]` | Run Precision, Recall, FPR, and Scope Enforcement benchmarks on DVWA & Juice Shop |
+Both `egx` (or `./egx` in the repo root) and `egyxos` invoke the same CLI. All scan commands support `-a / --allow` (authorize an external domain/IP outside the default lab scope for the current session), `-s / --scope`, `-r / --rate-limit`, and `-o / --output (rich|plain|json)`.
+
+| Command | Aliases | Description |
+| :--- | :--- | :--- |
+| `egx sub <target> [-a]` | `s`, `subdomains`, `recon` | Standalone passive subdomain enumeration & DNS ownership checks |
+| `egx vuln <target> [-a]` | `v`, `vuln-scan` | Standalone vulnerability signature, exposure, and injection checks |
+| `egx http <target> [-a]` | `h`, `http-audit`, `headers` | Standalone HTTP service fingerprint, security header/cookie policy, and TLS audit |
+| `egx port <target> [-a]` | `p`, `ports`, `port-scan` | Standalone TCP service port inspection (`80, 443, 3000, 8000, 8080, 8443`) |
+| `egx scan <target> [-a] [-m ...] [-s ...] [-r 10] [-o rich\|plain\|json]` | `all` | Run a full or custom-module scope-validated assessment session |
+| `egx serve [--host 127.0.0.1] [--port 8000] [--reload]` | — | Launch the FastAPI backend, WebSocket stream, and Security Dashboard |
+| `egx doctor [-o rich\|plain\|json]` | — | Execute 8 operational, database, redaction, and SHA-256 audit chain checks |
+| `egx modules [-o rich\|plain\|json]` | — | List all Core Academic and Advanced Integrated assessment engines |
+| `egx playbooks [-o rich\|plain\|json]` | — | List all 8 defensive security triage playbooks |
+| `egx benchmark [-o rich\|plain\|json]` | — | Run Precision, Recall, FPR, and Scope Enforcement benchmarks on DVWA & Juice Shop |
 
 ---
 
@@ -256,6 +282,9 @@ Interactive OpenAPI documentation is served automatically at `http://127.0.0.1:8
 | `GET` | `/api/v1/reports/{scan_id}?format=html\|markdown\|json` | Generate and export self-contained assessment reports |
 | `GET` | `/api/v1/audit`, `/api/v1/audit/verify` | Inspect audit events and verify SHA-256 hash-chain integrity |
 | `GET / PUT` | `/api/v1/settings`, `/api/v1/doctor` | Manage runtime preferences and run platform health diagnostics |
+| `GET / POST` | `/api/overview`, `/api/scans`, `/api/targets`, `/api/findings` | Dashboard KPIs, async scan launcher, target scope manager, and bulk triage |
+| `GET` | `/api/reports/export?format=markdown\|html\|json\|csv\|sarif` | Export unified assessment reports across all 5 supported formats |
+| `WS` | `/ws/scans/{scan_id}` | Stream real-time scanner logs, progress, and completion status to the dashboard |
 
 ---
 
@@ -283,10 +312,12 @@ All settings can be configured via environment variables or a `.env` file in the
 ```text
 Egyxos/
 ├── app/
-│   ├── cli.py                       # Terminal CLI (rich, plain, and JSON output modes)
+│   ├── cli.py                       # Terminal CLI (rich, plain, and JSON output modes + short commands)
 │   ├── main.py                      # FastAPI application & REST endpoints
+│   ├── api/
+│   │   └── dashboard.py             # Dashboard REST API (/api/*) & WebSocket live streaming (/ws/scans/{id})
 │   ├── core/
-│   │   ├── branding.py              # Byte-exact UTF-8 static brand header loader
+│   │   ├── branding.py              # Byte-exact UTF-8 static brand header & structured terminal panel renderers
 │   │   ├── config.py                # Environment settings (Pydantic Settings)
 │   │   ├── database.py              # SQLAlchemy engine & session lifecycle
 │   │   └── governance.py            # Allow/deny scope engine, secret redaction & SHA-256 audit chain
@@ -303,8 +334,11 @@ Egyxos/
 │   │   ├── orchestrator.py          # Rate-limited discovery, probing & scanning engines + deduplicator
 │   │   └── reporter.py              # Multi-format report builder (Markdown, HTML, JSON)
 │   └── dashboard/
-│       ├── templates/index.html     # WCAG 2.2 AA multi-view web console
-│       └── static/                  # Offline CSS & JavaScript controller
+│       ├── templates/
+│       │   ├── dashboard.html       # Floating-sidebar Light/Dark Security Dashboard
+│       │   └── index.html           # Governance & Module Workbench console
+│       └── static/                  # Offline CSS, Chart.js & JavaScript controllers
+├── egx                              # Short cross-platform CLI launcher (auto-selects .venv)
 ├── assets/                          # Official brand header, SVG icon & PNG emblem
 ├── docs/                            # System architecture & technical references
 ├── scripts/

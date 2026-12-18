@@ -12,6 +12,7 @@ from app.core.branding import (
     build_scanner_metadata,
     render_completion_summary,
     render_finding_panel,
+    render_inventory_panel,
     render_module_status,
     render_session_panel,
     reset_banner_session,
@@ -20,7 +21,7 @@ from app.core.branding import (
     write_brand_header,
 )
 from app.core.database import SessionLocal, init_db
-from app.core.governance import ACTIVE_MODULES, evaluate_scope, normalize_module_list
+from app.core.governance import ACTIVE_MODULES, evaluate_scope, extract_host, normalize_module_list
 from app.services.ai_analyzer import analyze_finding
 from app.services.catalog import get_module_catalog, get_playbooks
 from app.services.diagnostics import run_platform_diagnostics
@@ -56,6 +57,9 @@ def _write_utf8(text: str) -> None:
 def _extract_module_details(mod_id: str, res: dict[str, Any]) -> list[str]:
     details: list[str] = []
     if mod_id == "egyxos-recon-passive":
+        approved = res.get("approved_hosts") or []
+        if approved:
+            details.append(f"In-scope host(s): {', '.join(approved)}")
         blocked = res.get("blocked_hosts") or []
         if blocked:
             details.append(f"Scope-blocked out-of-scope candidate(s): {', '.join(blocked)}")
@@ -65,18 +69,27 @@ def _extract_module_details(mod_id: str, res: dict[str, Any]) -> list[str]:
             status_code = asset.get("http_status")
             if status_code is not None:
                 details.append(f"HTTP {status_code} | Technologies: {techs or 'HTTP Web Service'}")
-    elif mod_id == "egyxos-web-crawler":
+    elif mod_id in {"egyxos-web-crawler", "egyxos-header-auditor"}:
         for item in res.get("findings") or []:
             if item.get("title"):
                 details.append(str(item["title"]))
+    elif mod_id in {"egyxos-dns-inspector", "egyxos-port-inspector"}:
+        for item in res.get("findings") or []:
+            if item.get("raw_evidence"):
+                details.append(str(item["raw_evidence"]))
     return details
 
 
 def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int:
     allowed = [s.strip() for s in args.scope.split(",") if s.strip()]
     resolved_target = resolve_target_url(args.target)
+    if getattr(args, "allow", False):
+        target_host = extract_host(resolved_target) or extract_host(args.target)
+        if target_host and target_host not in allowed:
+            allowed.append(target_host)
     in_scope, reason = evaluate_scope(resolved_target, allowed)
-    raw_modules = [m.strip() for m in args.modules.split(",") if m.strip()]
+    mod_source = getattr(args, "preset_modules", None) or getattr(args, "modules", "")
+    raw_modules = [m.strip() for m in str(mod_source).split(",") if m.strip()]
     modules = normalize_module_list(raw_modules) or ["egyxos-recon-passive", "egyxos-http-probe", "egyxos-vuln-scanner"]
     scan_mode = "Active Assessment" if any(m in ACTIVE_MODULES for m in modules) else "Passive Reconnaissance"
 
@@ -100,7 +113,7 @@ def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int
                     rate_limit_rps=args.rate_limit,
                     scope=allowed,
                     status="BLOCKED",
-                    reason=reason,
+                    reason=f"{reason} (pass -a / --allow to authorize this target)",
                     mode=out_mode,
                 )
             )
@@ -209,6 +222,9 @@ def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int
         return 0
 
     _write_utf8("")
+    if inventory:
+        _write_utf8(render_inventory_panel(inventory, mode=out_mode))
+        _write_utf8("")
     for item in actionable:
         _write_utf8(render_finding_panel(item, mode=out_mode))
         _write_utf8("")
@@ -238,10 +254,29 @@ def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int
     return 0
 
 
+def _add_common_scan_args(sp: argparse.ArgumentParser) -> None:
+    sp.add_argument("target", help="Authorized target domain, URL, or lab profile (e.g., dvwa)")
+    sp.add_argument(
+        "-s",
+        "--scope",
+        default="local.egyxos.lab,*.local.egyxos.lab,localhost,127.0.0.1",
+        help="Comma-separated allowlist",
+    )
+    sp.add_argument(
+        "-a",
+        "--allow",
+        action="store_true",
+        help="Authorize the target domain/IP outside the default lab scope for this session",
+    )
+    sp.add_argument("-r", "--rate-limit", type=float, default=10.0, help="Per-target requests per second")
+    sp.add_argument("-o", "--output", choices=["rich", "plain", "json"], default=None, dest="sub_output")
+
+
 def main(argv: list[str] | None = None) -> int:
     reset_banner_session()
-    parser = argparse.ArgumentParser(prog="egyxos", description="Egyxos Security Assessment Platform CLI")
+    parser = argparse.ArgumentParser(prog="egx", description="Egyxos Security Assessment Platform CLI")
     parser.add_argument(
+        "-o",
         "--output",
         choices=["rich", "plain", "json"],
         default="rich",
@@ -254,12 +289,48 @@ def main(argv: list[str] | None = None) -> int:
     serve_p.add_argument("--port", type=int, default=8000)
     serve_p.add_argument("--reload", action="store_true")
 
-    scan_p = sub.add_parser("scan", help="Run an interactive scope-controlled scan session")
-    scan_p.add_argument("target", help="Authorized target URL or lab profile (e.g., dvwa, juice-shop)")
-    scan_p.add_argument("--scope", default="local.egyxos.lab,*.local.egyxos.lab,localhost,127.0.0.1", help="Comma-separated allowlist")
-    scan_p.add_argument("--modules", default="egyxos-recon-passive,egyxos-http-probe,egyxos-vuln-scanner", help="Comma-separated modules")
-    scan_p.add_argument("--rate-limit", type=float, default=10.0, help="Per-target requests per second")
-    scan_p.add_argument("--output", choices=["rich", "plain", "json"], default=None, dest="sub_output")
+    scan_p = sub.add_parser("scan", aliases=["all"], help="Run an interactive scope-controlled scan session")
+    _add_common_scan_args(scan_p)
+    scan_p.add_argument(
+        "-m",
+        "--modules",
+        default="egyxos-recon-passive,egyxos-http-probe,egyxos-vuln-scanner",
+        help="Comma-separated modules",
+    )
+
+    _standalone_presets: tuple[tuple[str, list[str], str, str], ...] = (
+        (
+            "sub",
+            ["s", "subdomains", "recon"],
+            "egyxos-recon-passive,egyxos-dns-inspector",
+            "Passive subdomain enumeration and DNS ownership checks",
+        ),
+        (
+            "vuln",
+            ["v", "vuln-scan"],
+            "egyxos-vuln-scanner",
+            "Vulnerability signature, exposure, and injection checks",
+        ),
+        (
+            "http",
+            ["h", "http-audit", "headers"],
+            "egyxos-http-probe,egyxos-header-auditor,egyxos-tls-inspector",
+            "HTTP service fingerprint, security header/cookie policy, and TLS audit",
+        ),
+        (
+            "port",
+            ["p", "ports", "port-scan"],
+            "egyxos-port-inspector",
+            "TCP service port inspection (80, 443, 3000, 8000, 8080, 8443)",
+        ),
+    )
+    standalone_commands: set[str] = {"scan", "all"}
+    for cmd_name, cmd_aliases, preset_mods, cmd_help in _standalone_presets:
+        standalone_commands.add(cmd_name)
+        standalone_commands.update(cmd_aliases)
+        sp_scan = sub.add_parser(cmd_name, aliases=cmd_aliases, help=cmd_help)
+        _add_common_scan_args(sp_scan)
+        sp_scan.set_defaults(preset_modules=preset_mods)
 
     for sub_name, help_txt in (
         ("doctor", "Run platform diagnostics and governance integrity checks"),
@@ -268,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         ("benchmark", "Run quantitative DVWA & OWASP Juice Shop accuracy benchmark"),
     ):
         sp = sub.add_parser(sub_name, help=help_txt)
-        sp.add_argument("--output", choices=["rich", "plain", "json"], default=None, dest="sub_output")
+        sp.add_argument("-o", "--output", choices=["rich", "plain", "json"], default=None, dest="sub_output")
 
     args = parser.parse_args(argv)
     raw_mode = getattr(args, "sub_output", None) or args.output
@@ -280,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
         return 0
 
-    if args.command == "scan":
+    if args.command in standalone_commands:
         return _run_interactive_scan(args, out_mode)
 
     init_db()
