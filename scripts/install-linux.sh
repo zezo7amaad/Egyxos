@@ -1,49 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="Egyxos Advanced Web Security Scanner"
+APP_NAME="Egyxos"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VENV_DIR="${REPO_DIR}/.venv"
+BIN_DIR="${HOME}/.local/bin"
+WRAPPER_PATH="${BIN_DIR}/egyxos"
 
 say() {
-  printf '[egyxos] %s\n' "$1"
+  printf '\033[1;36m[egyxos]\033[0m %s\n' "$1"
+}
+
+warn() {
+  printf '\033[1;33m[egyxos]\033[0m warning: %s\n' "$1" >&2
 }
 
 fail() {
-  printf '[egyxos] error: %s\n' "$1" >&2
+  printf '\033[1;31m[egyxos]\033[0m error: %s\n' "$1" >&2
   exit 1
 }
 
 if [[ "$(uname -s)" != "Linux" ]]; then
-  fail "This installer supports Linux only."
+  fail "This installer targets Linux environments (Ubuntu, Debian, Kali, Parrot, Fedora, Arch)."
 fi
 
-command -v node >/dev/null 2>&1 || fail "Node.js 20 or newer is required. Install it with your distribution package manager or NodeSource."
-command -v npm >/dev/null 2>&1 || fail "npm is required. Install Node.js and npm before running this script."
+cd "${REPO_DIR}"
 
-node_major="$(node -p 'process.versions.node.split(".")[0]')"
-if [[ "$node_major" -lt 20 ]]; then
-  fail "Node.js 20 or newer is required; detected $(node --version)."
+if [[ ! -f "requirements.txt" || ! -f "app/main.py" ]]; then
+  fail "Run this script from inside the Egyxos repository."
 fi
 
-if [[ ! -f "package.json" || ! -f "tsconfig.json" ]]; then
-  fail "Run this script from the Egyxos Advanced Web Security Scanner repository root."
+command -v python3 >/dev/null 2>&1 || fail "python3 (3.11+) is required. On Debian/Ubuntu/Kali: sudo apt update && sudo apt install -y python3 python3-venv python3-pip"
+
+PY_OK="$(python3 -c 'import sys; print(int(sys.version_info >= (3, 11)))')"
+if [[ "${PY_OK}" != "1" ]]; then
+  fail "Python 3.11 or newer is required; detected $(python3 --version)."
 fi
 
-say "Installing JavaScript dependencies"
-npm install
+say "Creating Python virtual environment at ${VENV_DIR}"
+python3 -m venv "${VENV_DIR}" || fail "Failed to create virtualenv. Install python3-venv (e.g., sudo apt install -y python3-venv)."
 
-say "Building $APP_NAME"
-npm run build
+say "Upgrading pip and installing Python platform dependencies"
+"${VENV_DIR}/bin/python" -m pip install --upgrade pip -q
+"${VENV_DIR}/bin/pip" install -r requirements.txt -q
 
-say "Linking the EGYXOS command globally"
-if npm link >/dev/null 2>&1; then
-  :
-elif command -v sudo >/dev/null 2>&1; then
-  sudo npm link
-else
-  fail "npm link requires permission to write the global npm directory. Configure npm prefix or install with sudo."
+mkdir -p "${BIN_DIR}"
+cat > "${WRAPPER_PATH}" <<EOF
+#!/usr/bin/env bash
+exec "${VENV_DIR}/bin/python" -m app.cli "\$@"
+EOF
+chmod +x "${WRAPPER_PATH}"
+
+say "Installed CLI launcher at ${WRAPPER_PATH}"
+if [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
+  warn "${BIN_DIR} is not currently on your PATH. Add this line to ~/.bashrc or ~/.zshrc:"
+  printf '  export PATH="$HOME/.local/bin:$PATH"\n'
 fi
 
-command -v egyxos-redteam >/dev/null 2>&1 || fail "The CLI link was not found on PATH."
+if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  if [[ "${NODE_MAJOR}" -ge 20 && -f "package.json" ]]; then
+    say "Node.js ${NODE_MAJOR} detected — building optional companion TypeScript modules"
+    npm install --silent && npm run build --silent || warn "Optional TypeScript build skipped."
+  fi
+fi
 
-say "Installation complete"
-egyxos-redteam --help
+say "Running platform health verification"
+"${VENV_DIR}/bin/python" -m app.cli doctor --output plain
+
+say "Installation complete! Start the web console with:"
+printf '  %s serve --host 127.0.0.1 --port 8000\n' "${WRAPPER_PATH}"

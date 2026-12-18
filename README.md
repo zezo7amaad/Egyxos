@@ -1,182 +1,280 @@
-<p align="center">
-  <img src="assets/egyxos_pyramid_sword_transparent.png" alt="Egyxos Emblem" width="300">
-</p>
+<div align="center">
 
-<h1 align="center">EGYXOS</h1>
-<p align="center">
-  <strong>AI-Assisted Web Reconnaissance and Vulnerability Assessment Platform</strong><br>
-  Scope-Governed Orchestration · Redacted Advisory AI Triage · Quantitative DVWA &amp; OWASP Juice Shop Evaluation
-</p>
+<img src="assets/egyxos_pyramid_sword_transparent.png" alt="EGYXOS Emblem" width="300" />
+
+# EGYXOS
+
+**AI-Assisted Web Reconnaissance & Vulnerability Assessment Platform**
+
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![SQLAlchemy 2.0](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00?style=flat-square)](https://www.sqlalchemy.org/)
+[![Accessibility](https://img.shields.io/badge/WCAG_2.2-Level_AA-2563EB?style=flat-square)](https://www.w3.org/TR/WCAG22/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
+
+[Overview](#overview) · [Architecture](#system-architecture) · [Capabilities](#functional-architecture) · [Linux Setup & Usage](#linux-installation--usage-guide) · [CLI Reference](#cli-reference) · [REST API](#rest-api-summary) · [Docker Lab](#isolated-docker-evaluation-lab) · [Verification](#testing--benchmark-verification)
+
+</div>
 
 ---
 
 ## Overview
 
-**Egyxos** is an AI-assisted web reconnaissance and vulnerability assessment platform built with **Python 3.11+, FastAPI, Pydantic, and SQLAlchemy**, paired with a self-contained, **WCAG 2.2 Level AA** accessible multi-view web console, a unified terminal CLI (`python -m app.cli`), and an automated quantitative benchmark suite.
+**Egyxos** is an authorized web reconnaissance and vulnerability assessment platform engineered with **Python, FastAPI, Pydantic, and SQLAlchemy**. It unifies passive surface discovery, live HTTP service probing, technology fingerprinting, and policy/signature vulnerability assessment inside a strictly scope-governed workflow—combining deterministic result normalization, secret-redacted advisory AI triage, human-in-the-loop approval gates, and tamper-evident cryptographic audit logging.
 
-Designed for the **Arab Open University — Faculty of Computer Studies (Cyber Security Department) TM471A Final Year Project**, Egyxos solves four recurring operational challenges in web security testing:
-1. **Fragmented Tooling:** Automates data handoffs across passive surface discovery, live HTTP probing, technology fingerprinting, and vulnerability checks under one unified schema.
-2. **Weak Scope Enforcement:** Requires a written authorization reference and enforces explicit `allow` and `deny` boundaries (`deny` always overrides `allow`) both **before** discovery and **after** passive discovery before any active packet is sent.
-3. **Noisy Outputs & Alert Fatigue:** Deduplicates observations using deterministic SHA-256 fingerprints and applies advisory AI triage to flag likely false positives transparently with reasoning—never hiding or deleting raw observations.
-4. **Human Oversight & Safety:** Pauses active probing and vulnerability scanning at an explicit **Human Approval Gate**, strips secrets and prompt-injection directives before AI prompts, gives human analysts final accept/override authority, and logs every action in a **SHA-256 hash-chained tamper-evident audit trail**.
+### Core Engineering Principles
+
+- **Strict Scope Governance First:** Every project requires a recorded written authorization reference and explicit `allow` and `deny` rules (domains, wildcards, IPs, CIDRs) where `deny` rules strictly override `allow` rules. Scope validation executes **before** launch and **again** on every passively discovered hostname prior to active traffic.
+- **Human-in-the-Loop Safety Gates:** Passive discovery executes immediately with zero intrusive traffic, whereas active HTTP probing and vulnerability checks automatically pause at a human **Approval Gate** until an authorized operator or supervisor signs off.
+- **Transparent, Data-Minimized Advisory AI:** Credentials, session cookies, Bearer tokens, JWTs, API keys, and embedded prompt-injection directives are scrubbed prior to LLM prompt construction (**Google Gemini**, **Local Ollama**, or the offline **Egyxos Deterministic Advisory Engine v2**). Flagged false positives retain full reasoning rather than being silently deleted, and human analysts hold final override authority.
+- **Tamper-Evident Accountability:** All scope modifications, blocked violations, scan approvals/rejections, report exports, and analyst overrides are recorded in a **SHA-256 hash-chained audit trail** verifiable at any time.
 
 ---
 
-## Architecture
+## System Architecture
 
 ```mermaid
 flowchart LR
-  Tester["Operator / Reviewer"] --> UI["Egyxos Web Console & CLI"]
-  UI --> API["FastAPI REST API"]
-  API --> Scope["Scope & Approval Engine (Allow/Deny + Auth Ref)"]
-  API --> Audit["SHA-256 Tamper-Evident Audit Log"]
-  Scope -->|Approved & Scoped| Orch["Rate-Limited Orchestrator"]
-  Orch --> Core["Layer 1: Core Academic Pipeline"]
-  Orch --> Adv["Layer 2: Optional Advanced Modules"]
-  Core --> Norm["Normaliser & SHA-256 Deduplicator"]
-  Adv --> Norm
-  Norm --> DB[("SQLite / PostgreSQL via SQLAlchemy")]
-  DB -->|Redacted & Sanitized| AI["Advisory AI Triage (Gemini / Ollama / Deterministic)"]
-  AI --> DB
-  DB --> Reports["Reports Exporter (Markdown / HTML / JSON)"]
+  Actor["Operator / Supervisor"] --> Console["Web Console & CLI"]
+  Console --> API["FastAPI REST Layer (/api/v1)"]
+  API --> Gov["Scope & Approval Engine"]
+  API --> Chain["SHA-256 Hash-Chained Audit Log"]
+  Gov -->|Authorized & Rate-Limited| Orch["Assessment Orchestrator"]
+  Orch --> L1["Layer 1: Core Academic Pipeline"]
+  Orch --> L2["Layer 2: Advanced Integrated Modules"]
+  L1 --> Norm["Unified Normaliser & Deduplicator"]
+  L2 --> Norm
+  Norm --> Store[("SQLite / PostgreSQL (SQLAlchemy)")]
+  Store -->|Redacted Payload| AI["Advisory AI Triage Service"]
+  AI --> Store
+  Store --> Export["Report Generator (MD / HTML / JSON)"]
 ```
 
 ---
 
-## Two-Layer Functional Design
+## Functional Architecture
+
+Egyxos is organized into **two distinct functional layers** so the primary assessment workflow stays focused and deterministic while specialized capabilities remain available on demand.
 
 ### Layer 1 — Core Academic Pipeline (Default Workflow)
 
-| Module ID | Display Name | Stage | Approval Gate | Purpose |
-| --- | --- | --- | --- | --- |
-| `egyxos-recon-passive` | **Egyxos Surface Recon** | Discovery | Passive (Immediate) | Passive subdomain & Certificate Transparency discovery followed by automatic allow/deny host filtering |
-| `egyxos-http-probe` | **Egyxos Live Service Probe** | Probing | Approval-Gated | Rate-limited HTTP/HTTPS probing, status & title capture, and technology stack fingerprinting |
-| `egyxos-vuln-scanner` | **Egyxos Vulnerability Engine** | Scanning | Approval-Gated | Non-destructive policy & signature checks mapped to CWE and OWASP Top 10 categories |
+| Module ID | Module Name | Stage | Execution Policy | Capability |
+| :--- | :--- | :--- | :--- | :--- |
+| `egyxos-recon-passive` | **Egyxos Surface Recon** | Discovery | Passive (Immediate) | Enumerates candidate subdomains via Certificate Transparency and DNS metadata, then filters results against project allow/deny rules |
+| `egyxos-http-probe` | **Egyxos Live Service Probe** | Probing | Approval-Gated | Rate-limited HTTP/HTTPS probing capturing status codes, titles, server headers, and application technology fingerprints |
+| `egyxos-vuln-scanner` | **Egyxos Vulnerability Engine** | Scanning | Approval-Gated | Non-destructive signature and policy checks mapped to CWE and OWASP Top 10 categories with SHA-256 duplicate merging |
 
 ### Layer 2 — Optional Advanced Integrated Capabilities
 
-Available on demand via expandable wizard controls and the **Integrated Modules & Playbooks Workbench** without complicating the primary academic workflow:
+Accessible via expandable wizard controls and the **Integrated Module Workbench**:
 
-| Module ID | Display Name | Stage | Approval Gate | Purpose |
-| --- | --- | --- | --- | --- |
-| `egyxos-dns-inspector` | **Egyxos DNS & Ownership Analyzer** | Discovery | Passive | DNS A/AAAA/CNAME resolution and dangling cloud CNAME ownership checks |
-| `egyxos-tls-inspector` | **Egyxos TLS & Certificate Inspector** | Discovery | Passive | X.509 certificate chain, cipher suite, SANs, expiry, and cleartext transport audit |
-| `egyxos-header-auditor` | **Egyxos Security Policy Auditor** | Probing | Safe Read-Only | Deep audit of HSTS, CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy, CORS, and cookies |
-| `egyxos-web-crawler` | **Egyxos Endpoint Crawler** | Probing | Approval-Gated | Same-origin HTML link, input form, script bundle, and route extraction |
-| `egyxos-path-discoverer` | **Egyxos Exposure Path Finder** | Scanning | Approval-Gated | Rate-limited discovery of exposed backups, setup scripts, VCS metadata, and metrics routes |
-| `egyxos-port-inspector` | **Egyxos Service Port Inspector** | Probing | Approval-Gated | Non-intrusive TCP connectivity verification on standard web/admin ports |
-| `egyxos-api-analyzer` | **Egyxos API & Input Surface Analyzer** | Scanning | Approval-Gated | OpenAPI/Swagger enumeration and harmless marker reflection & SQL syntax-error checks |
+| Module ID | Module Name | Stage | Execution Policy | Capability |
+| :--- | :--- | :--- | :--- | :--- |
+| `egyxos-dns-inspector` | **Egyxos DNS & Ownership Analyzer** | Discovery | Passive | Inspects A/AAAA/CNAME chains and flags potential dangling third-party cloud service delegations |
+| `egyxos-tls-inspector` | **Egyxos TLS & Certificate Inspector** | Discovery | Passive | Audits X.509 certificate chains, cipher suites, Subject Alternative Names (SANs), expiry windows, and cleartext HTTP exposure |
+| `egyxos-header-auditor` | **Egyxos Security Policy Auditor** | Probing | Read-Only | Evaluates HSTS, Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, CORS policies, and cookie flags |
+| `egyxos-web-crawler` | **Egyxos Endpoint Crawler** | Probing | Approval-Gated | Extracts same-origin anchors, HTML forms, input parameters, and script bundles within scope boundaries |
+| `egyxos-path-discoverer` | **Egyxos Exposure Path Finder** | Scanning | Approval-Gated | Rate-limited checks for exposed configuration backups, setup wizards, VCS metadata, directory listings, and telemetry endpoints |
+| `egyxos-port-inspector` | **Egyxos Service Port Inspector** | Probing | Approval-Gated | Non-intrusive TCP reachability verification across standard web and administrative ports |
+| `egyxos-api-analyzer` | **Egyxos API & Input Surface Analyzer** | Scanning | Approval-Gated | Discovers OpenAPI/Swagger specifications and verifies input encoding and SQL error handling using harmless markers |
 
-Plus **8 Advisory Security Playbooks**, a **7-Module Authorized Security Academy**, and the **Egyxos System & Safety Doctor**.
-
----
-
-## Web Application Console
-
-The self-contained web interface at `http://127.0.0.1:8000` provides 10 fully functional views:
-1. **Dashboard Overview:** Live KPI metrics, 8-stage pipeline strip, 1-click **DVWA** & **OWASP Juice Shop** quick demos, pending approval gates, and WCAG non-color severity breakdown (`◆ Critical`, `▲ High`, `● Medium`, `▽ Low`, `○ Info`).
-2. **Projects & Scope Rules:** Create authorized projects with written authorization references, manage dynamic `ALLOW` / `DENY` rules, test URLs in the **Live Scope Boundary Validator**, and purge project data post-assessment.
-3. **New Assessment Wizard:** Clean Core Academic configuration with an expandable accordion for optional Advanced Integrated Modules and live console telemetry.
-4. **Findings & Asset Inventory:** Searchable, filterable findings register + normalized live asset inventory + **Finding Inspector Drawer** comparing redacted raw evidence, advisory AI reasoning, and human accept/override decisions.
-5. **Operations & Approval Gates:** Session history, per-stage millisecond execution timings, Reviewer Approve/Reject controls, and session console logs.
-6. **Integrated Modules & Playbooks Workbench:** Run individual Egyxos modules within scope and consult the redacted AI Playbook Advisor.
-7. **Benchmark Evaluation Lab:** One-click quantitative accuracy benchmark computing **Precision, Recall, F1-Score, False-Positive Reduction, Stage Latency, Workflow Coverage, and 100% Out-of-Scope Block Rate** across DVWA and OWASP Juice Shop.
-8. **Reports & Tamper-Evident Audit Log:** Inline preview and download of **Markdown (`.md`)**, **Print-Ready HTML (`.html`)**, and **JSON (`.json`)** reports + live cryptographic **SHA-256 Audit Chain Verification**.
-9. **Settings & System Doctor:** Per-target RPS rate limits, timeouts, AI provider selection, WCAG High-Contrast toggle, and 8-check System Doctor diagnostics.
-10. **Academy & Documentation:** Demonstration walkthrough and 7-module authorized testing curriculum.
+Additionally includes **8 Advisory Security Playbooks**, a **7-Module Authorized Security Academy**, and the **Egyxos System & Safety Doctor**.
 
 ---
 
-## Installation & Quick Start
+## Linux Installation & Usage Guide
 
-### 1. Clone the Repository
+Egyxos runs natively on **Ubuntu, Debian, Kali Linux, Parrot OS, Fedora, and Arch Linux**.
+
+### 1. Install System Prerequisites
+
+**Ubuntu / Debian / Kali Linux / Parrot OS:**
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip
+```
+
+**Fedora / RHEL:**
+```bash
+sudo dnf install -y git python3 python3-pip
+```
+
+**Arch Linux:**
+```bash
+sudo pacman -S --needed git python python-pip
+```
+
+### 2. Clone & Install Egyxos
+
+#### Option A — Automated One-Command Linux Installer *(Recommended)*
+Creates `.venv`, installs all Python dependencies, runs the System Doctor health check, and installs the `egyxos` launcher into `~/.local/bin/egyxos`:
 
 ```bash
 git clone https://github.com/zezo7amaad/Egyxos.git
 cd Egyxos
+chmod +x scripts/install-linux.sh
+./scripts/install-linux.sh
+
+# Ensure ~/.local/bin is in your PATH (add to ~/.bashrc or ~/.zshrc if needed)
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-### 2. Create Virtual Environment & Install Dependencies
+#### Option B — Manual Virtual Environment Setup
 
-**Windows (PowerShell):**
+```bash
+git clone https://github.com/zezo7amaad/Egyxos.git
+cd Egyxos
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### 3. Running Egyxos on Linux
+
+#### Start the Web Application Console
+```bash
+# If installed with scripts/install-linux.sh:
+egyxos serve --host 127.0.0.1 --port 8000
+
+# Or inside an activated virtual environment:
+python -m app.cli serve --host 127.0.0.1 --port 8000
+```
+Open **`http://127.0.0.1:8000`** in Firefox or Chromium.
+
+#### Run Interactive CLI Assessments
+```bash
+# Assess the built-in isolated DVWA or OWASP Juice Shop lab targets
+egyxos scan dvwa
+egyxos scan juice-shop
+
+# Assess a local authorized lab container with custom scope and rate limit (RPS)
+egyxos scan http://127.0.0.1:8080 \
+  --scope "127.0.0.1,localhost" \
+  --modules "egyxos-recon-passive,egyxos-http-probe,egyxos-vuln-scanner,egyxos-header-auditor" \
+  --rate-limit 5.0
+
+# Output modes: rich (default), plain (no ANSI colors), or json (machine-readable)
+egyxos scan dvwa --output rich
+egyxos scan dvwa --output plain
+egyxos scan dvwa --output json > assessment-result.json
+```
+
+#### Configure Local AI (Ollama) or Gemini API on Linux *(Optional)*
+Egyxos works **100% offline** out of the box using its built-in deterministic triage engine. To connect a local LLM via Ollama or Google Gemini on Linux:
+
+```bash
+# Option 1: Local Ollama model (privacy-preserving, zero API cost)
+export OLLAMA_URL="http://127.0.0.1:11434"
+export OLLAMA_MODEL="llama3.2"
+
+# Option 2: Google Gemini API
+export GEMINI_API_KEY="your_api_key_here"
+export GEMINI_MODEL="gemini-2.5-flash"
+
+egyxos serve --host 127.0.0.1 --port 8000
+```
+
+#### Run Diagnostics & Quantitative Benchmarks
+```bash
+egyxos doctor
+egyxos modules
+egyxos playbooks
+egyxos benchmark
+```
+
+---
+
+## Windows Quick Start (PowerShell)
+
 ```powershell
+git clone https://github.com/zezo7amaad/Egyxos.git
+cd Egyxos
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
 
-**Linux / macOS:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-### 3. Start the Web Application & API Server
-
-```bash
+python -m app.cli doctor
 python -m app.cli serve --host 127.0.0.1 --port 8000
 ```
-*(Or directly with Uvicorn: `uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload`)*
-
-Open **`http://127.0.0.1:8000`** in your browser.
 
 ---
 
-## Command-Line Interface (`python -m app.cli`)
+## Isolated Docker Evaluation Lab
 
-Egyxos includes an interactive terminal CLI supporting three output modes:
-- `--output rich` *(default)*: Renders the exact static UTF-8 Egyxos brand header (`assets/brand_header.txt`), dynamic runtime version, and styled session telemetry.
-- `--output plain` *(or `NO_COLOR=1`)*: Renders the exact static brand header and telemetry without ANSI sequences.
-- `--output json`: Suppresses ASCII art and emits structured JSON metadata and results.
+To spin up Egyxos alongside live **OWASP Juice Shop** and **DVWA** containers bound strictly to `127.0.0.1` loopback:
 
 ```bash
-# Run an interactive scoped scan against the isolated DVWA or Juice Shop lab profiles
-python -m app.cli scan dvwa
-python -m app.cli scan juice-shop --output plain
-python -m app.cli scan dvwa --output json
+docker compose up --build -d
+```
 
-# Run System & Governance Doctor (8 health checks)
-python -m app.cli doctor
+| Service | Local Loopback URL | Role |
+| :--- | :--- | :--- |
+| **Egyxos Platform** | `http://127.0.0.1:8000` | Web Console & FastAPI REST API |
+| **OWASP Juice Shop** | `http://127.0.0.1:3000` | Modern SPA/REST Evaluation Target |
+| **DVWA** | `http://127.0.0.1:8080` | Classic PHP/SQL Evaluation Target |
 
-# List all Core Academic and Advanced Integrated modules & playbooks
-python -m app.cli modules
-python -m app.cli playbooks
-
-# Run full quantitative DVWA + OWASP Juice Shop accuracy benchmark
-python -m app.cli benchmark
+Stop and clean up containers when finished:
+```bash
+docker compose down
 ```
 
 ---
 
-## Optional Docker Evaluation Lab
+## CLI Reference
 
-Every service in [docker-compose.yml](docker-compose.yml) binds strictly to `127.0.0.1` loopback:
-
-```bash
-docker compose up --build
-```
-
-- **Egyxos Web Console & API:** `http://127.0.0.1:8000`
-- **OWASP Juice Shop:** `http://127.0.0.1:3000`
-- **DVWA:** `http://127.0.0.1:8080`
+| Command | Description |
+| :--- | :--- |
+| `egyxos serve [--host 127.0.0.1] [--port 8000] [--reload]` | Launch the FastAPI backend and multi-view web console |
+| `egyxos scan <target> [--scope ...] [--modules ...] [--rate-limit 5] [--output rich\|plain\|json]` | Run a scope-validated assessment session from the terminal |
+| `egyxos doctor [--output rich\|plain\|json]` | Execute 8 operational, database, redaction, and SHA-256 audit chain checks |
+| `egyxos modules [--output rich\|plain\|json]` | List all Core Academic and Advanced Integrated assessment engines |
+| `egyxos playbooks [--output rich\|plain\|json]` | List all 8 defensive security triage playbooks |
+| `egyxos benchmark [--output rich\|plain\|json]` | Run Precision, Recall, FPR, and Scope Enforcement benchmarks on DVWA & Juice Shop |
 
 ---
 
-## Configuration (`.env` / Environment Variables)
+## REST API Summary
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | `sqlite:///./egyxos.db` | SQLite or PostgreSQL SQLAlchemy connection URL |
-| `LAB_MODE` | `true` | Enables isolated `/lab-targets/dvwa` and `/lab-targets/juice-shop` evaluation routes |
-| `DEMO_MODE` | `true` | Clean diagnostic fallback when an offline loopback target has no listener |
-| `DEFAULT_RATE_LIMIT_RPS` | `5.0` | Per-target request-rate limit (`NFR3`) |
-| `REQUEST_TIMEOUT_SECONDS` | `10.0` | Per-request HTTP timeout |
-| `GEMINI_API_KEY` | unset | Optional Google Gemini API key for cloud LLM triage |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model identifier |
-| `OLLAMA_URL` | unset | Optional local Ollama endpoint (e.g., `http://127.0.0.1:11434`) |
-| `OLLAMA_MODEL` | `llama3.2` | Local Ollama model identifier |
-| `REPORTS_DIR` | `reports` | Directory for exported Markdown, HTML, and JSON reports |
+Interactive OpenAPI documentation is served automatically at `http://127.0.0.1:8000/docs`.
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/overview` | Platform KPI metrics, severity distribution, and audit chain integrity status |
+| `GET / POST` | `/api/v1/projects` (`/api/v1/scopes`) | List or create authorized projects with allow/deny rules and authorization references |
+| `POST / DELETE` | `/api/v1/scopes/{id}/rules` | Dynamically add or remove `allow` / `deny` scope rules |
+| `POST` | `/api/v1/scopes/validate` | Test any candidate URL/domain/IP against a project's allow/deny policy |
+| `DELETE` | `/api/v1/projects/{id}` | Purge project assessment records under data-retention governance |
+| `GET / POST` | `/api/v1/scans` | List sessions or launch a scope-validated assessment (auto-pauses active stages at Approval Gate) |
+| `POST` | `/api/v1/scans/{id}/approval` | Approve or reject a paused active scan stage |
+| `GET` | `/api/v1/assets` | Query normalized host and live HTTP service inventory |
+| `GET` | `/api/v1/findings` | Query deduplicated, AI-triaged findings with severity and false-positive filters |
+| `PATCH` | `/api/v1/findings/{id}/decision` | Record human analyst accept, severity override, or false-positive dismissal |
+| `GET / POST` | `/api/v1/modules`, `/api/v1/modules/execute` | Inspect or run individual integrated modules inside the workbench |
+| `GET / POST` | `/api/v1/playbooks`, `/api/v1/playbooks/advise` | List security playbooks and generate redacted AI advisory guidance |
+| `POST` | `/api/v1/evaluation/run` | Execute quantitative DVWA & OWASP Juice Shop benchmark evaluation |
+| `GET` | `/api/v1/reports/{scan_id}?format=html\|markdown\|json` | Generate and export self-contained assessment reports |
+| `GET` | `/api/v1/audit`, `/api/v1/audit/verify` | Inspect audit events and verify SHA-256 hash-chain integrity |
+| `GET / PUT` | `/api/v1/settings`, `/api/v1/doctor` | Manage runtime preferences and run platform health diagnostics |
+
+---
+
+## Configuration Reference
+
+All settings can be configured via environment variables or a `.env` file in the repository root:
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | `sqlite:///./egyxos.db` | SQLAlchemy database URL (SQLite or PostgreSQL) |
+| `LAB_MODE` | `true` | Mounts isolated `/lab-targets/dvwa` and `/lab-targets/juice-shop` benchmark profiles |
+| `DEMO_MODE` | `true` | Clean diagnostic fallback when an offline loopback port has no active HTTP listener |
+| `DEFAULT_RATE_LIMIT_RPS` | `5.0` | Default per-target request-rate limit in requests/second |
+| `REQUEST_TIMEOUT_SECONDS` | `10.0` | Per-request HTTP timeout in seconds |
+| `GEMINI_API_KEY` | *unset* | Optional Google Gemini API key for cloud LLM triage |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Google Gemini model identifier |
+| `OLLAMA_URL` | *unset* | Optional local Ollama server URL (e.g., `http://127.0.0.1:11434`) |
+| `OLLAMA_MODEL` | `llama3.2` | Local Ollama model name |
+| `REPORTS_DIR` | `reports` | Output directory for exported `.md`, `.html`, and `.json` reports |
 
 ---
 
@@ -185,39 +283,35 @@ docker compose up --build
 ```text
 Egyxos/
 ├── app/
-│   ├── cli.py                       # Unified Egyxos CLI (rich / plain / json modes)
-│   ├── main.py                      # FastAPI REST API & lifecycle bootstrap
+│   ├── cli.py                       # Terminal CLI (rich, plain, and JSON output modes)
+│   ├── main.py                      # FastAPI application & REST endpoints
 │   ├── core/
 │   │   ├── branding.py              # Byte-exact UTF-8 static brand header loader
-│   │   ├── config.py                # Environment & runtime settings
-│   │   ├── database.py              # SQLAlchemy engine & session management
-│   │   └── governance.py            # Allow/deny scope validator, redaction & SHA-256 audit chain
+│   │   ├── config.py                # Environment settings (Pydantic Settings)
+│   │   ├── database.py              # SQLAlchemy engine & session lifecycle
+│   │   └── governance.py            # Allow/deny scope engine, secret redaction & SHA-256 audit chain
 │   ├── models/
-│   │   └── assessment.py            # Relational ORM entities (Projects, Rules, Scans, Assets, Findings, Audit)
+│   │   └── assessment.py            # ORM models (Project, ScopeRule, ScanSession, Approval, Asset, Finding, AuditLog)
 │   ├── schemas/
-│   │   └── assessment.py            # Pydantic request/response validation schemas
+│   │   └── assessment.py            # Request/response validation schemas
 │   ├── services/
-│   │   ├── ai_analyzer.py           # Redacted AI triage (Gemini / Ollama / Deterministic v2) & playbooks
-│   │   ├── catalog.py               # 10 integrated modules, 8 playbooks & 7-module academy
-│   │   ├── diagnostics.py           # Egyxos System & Safety Doctor
+│   │   ├── ai_analyzer.py           # Redacted advisory AI triage & playbook advisor
+│   │   ├── catalog.py               # 10 assessment modules, 8 playbooks & 7-module academy
+│   │   ├── diagnostics.py           # Platform System & Safety Doctor
 │   │   ├── evaluator.py             # Precision / Recall / FPR benchmark engine
-│   │   ├── lab_targets.py           # Isolated local DVWA & OWASP Juice Shop evaluation profiles
-│   │   ├── orchestrator.py          # Rate-limited passive & active execution engines + deduplicator
-│   │   └── reporter.py              # Branded Markdown, HTML & JSON report exporter
+│   │   ├── lab_targets.py           # Isolated local DVWA & OWASP Juice Shop evaluation targets
+│   │   ├── orchestrator.py          # Rate-limited discovery, probing & scanning engines + deduplicator
+│   │   └── reporter.py              # Multi-format report builder (Markdown, HTML, JSON)
 │   └── dashboard/
 │       ├── templates/index.html     # WCAG 2.2 AA multi-view web console
-│       └── static/                  # Self-contained offline CSS & JS application controller
-├── assets/
-│   ├── brand_header.txt             # Fixed UTF-8 ASCII/Unicode brand header asset
-│   ├── logo.svg                     # Vector emblem
-│   └── egyxos_pyramid_sword_transparent.png
-├── docs/
-│   ├── architecture.md              # Layered architecture & governance reference
-│   └── dashboard-api.md             # Companion TypeScript dashboard API notes
-├── src/                             # Companion TypeScript CLI modules (@egyxos/cli)
+│       └── static/                  # Offline CSS & JavaScript controller
+├── assets/                          # Official brand header, SVG icon & PNG emblem
+├── docs/                            # System architecture & technical references
+├── scripts/
+│   └── install-linux.sh             # Automated Linux virtualenv & CLI launcher installer
+├── src/                             # Companion TypeScript modules
 ├── tests/
-│   ├── test_egyxos_platform.py      # Comprehensive FastAPI & governance pytest suite
-│   └── egyxos.test.ts               # Companion TypeScript unit tests
+│   └── test_egyxos_platform.py      # End-to-end automated pytest verification suite
 ├── Dockerfile
 ├── docker-compose.yml
 ├── pyproject.toml
@@ -226,29 +320,30 @@ Egyxos/
 
 ---
 
-## Testing & Requirements Traceability
+## Testing & Benchmark Verification
 
-Run the automated test suite:
+Run the automated verification suite on Linux or Windows:
 
 ```bash
 pytest -v
 ```
 
-| Requirement Group | Capabilities Verified | Status |
-| --- | --- | --- |
-| `FR1–FR3`, `NFR1` | Projects, written authorization ref, allow/deny precedence, 100% out-of-scope & post-discovery host blocking | Passed |
-| `FR4–FR8`, `NFR3` | Mode selection, passive discovery, human Approval Gate pausing/rejection, per-target RPS rate limiting | Passed |
-| `FR9` | Unified `Asset` & `NormalizedFinding` normalization and SHA-256 duplicate consolidation | Passed |
-| `FR10–FR11`, `NFR4–NFR5` | Secret/cookie/token redaction, prompt-injection neutralization, transparent FP flagging, human override | Passed |
-| `FR12`, `NFR6` | Multi-view WCAG 2.2 AA web console, keyboard navigation, high-contrast theme, non-color severity badges | Passed |
-| `FR13` | Branded Markdown, print-ready HTML, and JSON report generation with zero third-party branding | Passed |
-| `FR14`, `NFR2` | Tamper-evident SHA-256 hash-chained audit trail & cryptographic chain verification | Passed |
-| `NFR7–NFR9` | Scope snapshots, stage millisecond timings, DVWA & OWASP Juice Shop Precision/Recall benchmark, byte-exact brand header | Passed |
+### Verified Requirements Matrix (TM471A)
+
+| Area | Requirements Covered | Verification Status |
+| :--- | :--- | :--- |
+| **Scope & Authorization** | `FR1–FR3`, `NFR1` — Written authorization reference, `deny > allow` rule precedence, 100% pre-scan & post-discovery out-of-scope blocking | Verified (`pytest`) |
+| **Orchestration & Gates** | `FR4–FR8`, `NFR3` — Passive discovery, human Approval Gate pause/approve/reject lifecycle, configurable per-target RPS rate limiting | Verified (`pytest`) |
+| **Unified Schema & Dedup** | `FR9` — Normalized `DiscoveredAsset` & `NormalizedFinding` entities with SHA-256 duplicate merging | Verified (`pytest`) |
+| **AI Triage & Privacy** | `FR10–FR11`, `NFR4–NFR5` — Cookie/token/JWT redaction, prompt-injection neutralization, transparent FP reasoning, human analyst override | Verified (`pytest`) |
+| **Dashboard, Reports & Audit** | `FR12–FR14`, `NFR2`, `NFR6–NFR9` — WCAG 2.2 AA console, MD/HTML/JSON reports, SHA-256 tamper-evident audit chain, stage timings | Verified (`pytest`) |
 
 ---
 
-## Ethical Use & Acknowledgments
+## Academic Attribution & Responsible Use
 
-Egyxos is built strictly for **authorized security assessments, academic evaluation, and defensive security education** in compliance with NIST SP 800-115 and the ACM Code of Ethics. Active exploitation is intentionally excluded.
+Developed as part of **TM471A: Final Year Project** at the **Faculty of Computer Studies (Cyber Security Department), Arab Open University — Egypt**.
 
-Grateful acknowledgment is given to the open-source communities and security standards referenced in the TM471A project, including FastAPI, SQLAlchemy, Pydantic, HTTPX, OWASP (WSTG, Top 10, LLM Top 10, Juice Shop), and DVWA. Released under the [MIT License](LICENSE).
+> **Responsible Use Notice:** Egyxos is intended strictly for authorized security assessments backed by explicit written permission, academic laboratory evaluation, and defensive security education in accordance with **NIST SP 800-115** and the **ACM Code of Ethics**. Active exploitation is out of scope by design.
+
+We gratefully acknowledge the open-source projects and standards referenced by this platform, including FastAPI, SQLAlchemy, Pydantic, HTTPX, OWASP (WSTG, Top 10, LLM Top 10, Juice Shop), and DVWA. Distributed under the [MIT License](LICENSE).
