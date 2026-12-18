@@ -83,14 +83,19 @@ def _extract_module_details(mod_id: str, res: dict[str, Any]) -> list[str]:
 def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int:
     allowed = [s.strip() for s in args.scope.split(",") if s.strip()]
     resolved_target = resolve_target_url(args.target)
-    if getattr(args, "allow", False):
-        target_host = extract_host(resolved_target) or extract_host(args.target)
-        if target_host and target_host not in allowed:
-            allowed.append(target_host)
-    in_scope, reason = evaluate_scope(resolved_target, allowed)
     mod_source = getattr(args, "preset_modules", None) or getattr(args, "modules", "")
     raw_modules = [m.strip() for m in str(mod_source).split(",") if m.strip()]
     modules = normalize_module_list(raw_modules) or ["egyxos-recon-passive", "egyxos-http-probe", "egyxos-vuln-scanner"]
+    if getattr(args, "allow", False):
+        target_host = extract_host(resolved_target) or extract_host(args.target)
+        if target_host:
+            if target_host not in allowed:
+                allowed.append(target_host)
+            if "egyxos-recon-passive" in modules and target_host.startswith("www.") and target_host.count(".") >= 2:
+                apex = target_host[4:]
+                if apex not in allowed:
+                    allowed.append(apex)
+    in_scope, reason = evaluate_scope(resolved_target, allowed)
     scan_mode = "Active Assessment" if any(m in ACTIVE_MODULES for m in modules) else "Passive Reconnaissance"
 
     if not in_scope:

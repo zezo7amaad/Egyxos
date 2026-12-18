@@ -6,8 +6,11 @@ import socket
 import ssl
 import subprocess
 import time
+import uuid
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
+from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -185,6 +188,230 @@ def _fingerprint_technologies(resp: httpx.Response, parser: _HTMLSurfaceParser, 
     return techs or ["HTTP Web Service"]
 
 
+_VALID_HOSTNAME_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+_RESERVED_LOCAL_SUFFIXES = (".lab", ".local", ".internal", ".invalid", ".test", ".localhost")
+_PASSIVE_HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Egyxos-Assessment-Engine/2.0)"}
+_COMMON_SUBDOMAIN_PREFIXES = (
+    "www",
+    "api",
+    "cdn",
+    "community",
+    "mail",
+    "admin",
+    "info",
+    "portal",
+    "auth",
+    "login",
+    "sso",
+    "dev",
+    "staging",
+    "beta",
+    "app",
+    "docs",
+    "blog",
+    "status",
+    "support",
+    "help",
+    "static",
+    "assets",
+    "media",
+    "m",
+    "vpn",
+    "link",
+    "safesearch",
+)
+
+
+def _is_public_enumerable_domain(host: str) -> bool:
+    clean = (host or "").strip().lower().rstrip(".")
+    if not clean or "." not in clean or clean == "localhost":
+        return False
+    if any(clean.endswith(suffix) for suffix in _RESERVED_LOCAL_SUFFIXES):
+        return False
+    try:
+        ip_address(clean)
+        return False
+    except ValueError:
+        return bool(_VALID_HOSTNAME_RE.match(clean))
+
+
+def _normalize_subdomain_candidate(raw: str, base_domain: str) -> str | None:
+    clean = (raw or "").strip().lower().rstrip(".")
+    while clean.startswith("*."):
+        clean = clean[2:]
+    if not clean or not _VALID_HOSTNAME_RE.match(clean):
+        return None
+    if clean == base_domain or clean.endswith(f".{base_domain}"):
+        return clean
+    return None
+
+
+def _fetch_certspotter_subdomains(base_domain: str, timeout: float = 6.5) -> set[str]:
+    found: set[str] = set()
+    try:
+        with httpx.Client(timeout=timeout, headers=_PASSIVE_HTTP_HEADERS, follow_redirects=True) as client:
+            resp = client.get(
+                f"https://api.certspotter.com/v1/issuances?domain={base_domain}&include_subdomains=true&expand=dns_names"
+            )
+            if resp.status_code == 200:
+                for row in resp.json():
+                    for name in row.get("dns_names") or []:
+                        cand = _normalize_subdomain_candidate(str(name), base_domain)
+                        if cand:
+                            found.add(cand)
+    except Exception:
+        pass
+    return found
+
+
+def _fetch_crtsh_subdomains(base_domain: str, timeout: float = 6.5) -> set[str]:
+    found: set[str] = set()
+    try:
+        with httpx.Client(timeout=timeout, headers=_PASSIVE_HTTP_HEADERS, follow_redirects=True) as client:
+            resp = client.get(f"https://crt.sh/?q=%25.{base_domain}&output=json")
+            if resp.status_code == 200:
+                for row in resp.json()[:150]:
+                    for name in str(row.get("name_value", "")).splitlines():
+                        cand = _normalize_subdomain_candidate(name, base_domain)
+                        if cand:
+                            found.add(cand)
+    except Exception:
+        pass
+    return found
+
+
+def _fetch_hackertarget_subdomains(base_domain: str, timeout: float = 6.5) -> set[str]:
+    found: set[str] = set()
+    try:
+        with httpx.Client(timeout=timeout, headers=_PASSIVE_HTTP_HEADERS, follow_redirects=True) as client:
+            resp = client.get(f"https://api.hackertarget.com/hostsearch/?q={base_domain}")
+            if resp.status_code == 200 and "api count exceeded" not in resp.text.lower():
+                for line in resp.text.splitlines():
+                    host_part = line.split(",")[0]
+                    cand = _normalize_subdomain_candidate(host_part, base_domain)
+                    if cand:
+                        found.add(cand)
+    except Exception:
+        pass
+    return found
+
+
+def _fetch_urlscan_subdomains(base_domain: str, timeout: float = 6.5) -> set[str]:
+    found: set[str] = set()
+    try:
+        with httpx.Client(timeout=timeout, headers=_PASSIVE_HTTP_HEADERS, follow_redirects=True) as client:
+            resp = client.get(f"https://urlscan.io/api/v1/search/?q=domain:{base_domain}&size=100")
+            if resp.status_code == 200:
+                for row in resp.json().get("results") or []:
+                    for key in ("page", "task"):
+                        domain_val = str((row.get(key) or {}).get("domain") or "")
+                        cand = _normalize_subdomain_candidate(domain_val, base_domain)
+                        if cand:
+                            found.add(cand)
+    except Exception:
+        pass
+    return found
+
+
+def _fetch_rapiddns_subdomains(base_domain: str, timeout: float = 6.5) -> set[str]:
+    found: set[str] = set()
+    try:
+        pattern = re.compile(rf"(?:[a-z0-9_-]+\.)+{re.escape(base_domain)}", re.IGNORECASE)
+        with httpx.Client(timeout=timeout, headers=_PASSIVE_HTTP_HEADERS, follow_redirects=True) as client:
+            resp = client.get(f"https://rapiddns.io/subdomain/{base_domain}?full=1")
+            if resp.status_code == 200:
+                for match in pattern.findall(resp.text):
+                    cand = _normalize_subdomain_candidate(match, base_domain)
+                    if cand:
+                        found.add(cand)
+    except Exception:
+        pass
+    return found
+
+
+def _fetch_dns_common_subdomains(base_domain: str) -> set[str]:
+    found: set[str] = set()
+    wildcard_ips: set[str] = set()
+    try:
+        _, _, wc_ips = socket.gethostbyname_ex(f"egx-wc-{uuid.uuid4().hex[:8]}.{base_domain}")
+        wildcard_ips.update(wc_ips)
+    except OSError:
+        pass
+
+    def _check(prefix: str) -> str | None:
+        fqdn = f"{prefix}.{base_domain}"
+        try:
+            _, _, ips = socket.gethostbyname_ex(fqdn)
+            if any(ip not in wildcard_ips for ip in ips):
+                return fqdn
+        except OSError:
+            pass
+        return None
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        for resolved in pool.map(_check, _COMMON_SUBDOMAIN_PREFIXES):
+            if resolved:
+                found.add(resolved)
+    return found
+
+
+def _enumerate_public_subdomains(host: str) -> list[str]:
+    """Run concurrent multi-source passive subdomain enumeration for a public domain."""
+    base_domain = host[4:] if host.startswith("www.") and host.count(".") >= 2 else host
+    discovered: set[str] = {host, base_domain}
+
+    def _optional_local_passive() -> set[str]:
+        out = _run_optional_binary("subfinder", ["-silent", "-d", base_domain], timeout=10)
+        items: set[str] = set()
+        for line in out.splitlines():
+            cand = _normalize_subdomain_candidate(line, base_domain)
+            if cand:
+                items.add(cand)
+        return items
+
+    fetchers = (
+        lambda: _fetch_certspotter_subdomains(base_domain),
+        lambda: _fetch_crtsh_subdomains(base_domain),
+        lambda: _fetch_hackertarget_subdomains(base_domain),
+        lambda: _fetch_urlscan_subdomains(base_domain),
+        lambda: _fetch_rapiddns_subdomains(base_domain),
+        _optional_local_passive,
+        lambda: _fetch_dns_common_subdomains(base_domain),
+    )
+    with ThreadPoolExecutor(max_workers=len(fetchers)) as pool:
+        futures = [pool.submit(fn) for fn in fetchers]
+        for fut in futures:
+            try:
+                discovered.update(fut.result(timeout=8.0))
+            except Exception:
+                continue
+
+    others = sorted(d for d in discovered if d != host)
+    return [host, *others[:59]]
+
+
+def _resolve_candidates_dns(candidates: list[str]) -> dict[str, tuple[str | None, str]]:
+    """Concurrently resolve DNS A/CNAME metadata for discovered public hosts."""
+    def _resolve_one(cand: str) -> tuple[str, tuple[str | None, str]]:
+        try:
+            canonical, _, ips = socket.gethostbyname_ex(cand)
+            primary_ip = ips[0] if ips else None
+            ip_list = ", ".join(ips[:4]) if ips else "unresolved"
+            if canonical and canonical.lower() != cand.lower():
+                return cand, (primary_ip, f"{ip_list} (CNAME: {canonical})")
+            return cand, (primary_ip, ip_list)
+        except OSError:
+            return cand, (None, "Historical CT/DNS record (no active A record)")
+
+    results: dict[str, tuple[str | None, str]] = {}
+    with ThreadPoolExecutor(max_workers=min(16, max(1, len(candidates)))) as pool:
+        for cand, info in pool.map(_resolve_one, candidates):
+            results[cand] = info
+    return results
+
+
 def run_passive_discovery(
     target: str,
     allowed_patterns: list[str],
@@ -195,6 +422,7 @@ def run_passive_discovery(
     resolved_url = resolve_target_url(target)
     host = extract_host(resolved_url) or extract_host(target) or target.strip()
     candidates: list[str] = [host]
+    dns_info: dict[str, tuple[str | None, str]] = {}
 
     # Resolve local/DNS records passively where applicable
     ip_addr: str | None = None
@@ -208,19 +436,9 @@ def run_passive_discovery(
     # to demonstrate automated post-discovery scope filtering (Section 2.6 & Figure 6)
     if host == "local.egyxos.lab":
         candidates.extend(["dvwa.local.egyxos.lab", "juice-shop.local.egyxos.lab", "cdn-telemetry.thirdparty.invalid"])
-    elif "." in host and not host.replace(".", "").isdigit() and host not in {"localhost"}:
-        # Attempt optional passive CT query with tight timeout for public authorized domains
-        try:
-            with httpx.Client(timeout=3.5) as ct_client:
-                ct_resp = ct_client.get(f"https://crt.sh/?q=%25.{host}&output=json")
-                if ct_resp.status_code == 200:
-                    for row in ct_resp.json()[:25]:
-                        for name in str(row.get("name_value", "")).splitlines():
-                            clean = name.strip().lower().lstrip("*.")
-                            if clean and clean not in candidates:
-                                candidates.append(clean)
-        except Exception:
-            pass
+    elif _is_public_enumerable_domain(host):
+        candidates = _enumerate_public_subdomains(host)
+        dns_info = _resolve_candidates_dns(candidates)
 
     approved_hosts: list[str] = []
     blocked_hosts: list[str] = []
@@ -233,11 +451,16 @@ def run_passive_discovery(
         if in_scope:
             approved_hosts.append(cand)
             cand_url = resolved_url if cand == host else f"http://{cand}"
+            if cand in dns_info:
+                cand_ip, dns_label = dns_info[cand]
+            else:
+                cand_ip = ip_addr if cand == host else None
+                dns_label = cand_ip or "passive-record"
             assets.append(
                 {
                     "hostname": cand,
                     "url": cand_url,
-                    "ip_address": ip_addr if cand == host else None,
+                    "ip_address": cand_ip,
                     "port": urlparse(cand_url).port or (443 if cand_url.startswith("https") else 80),
                     "is_live": False,
                     "in_scope": True,
@@ -260,7 +483,7 @@ def run_passive_discovery(
                     "description": f"Passive enumeration identified '{cand}' within the authorized project scope.",
                     "raw_severity": "Info",
                     "confidence": "Confirmed",
-                    "raw_evidence": f"Host: {cand} | Resolved IP: {ip_addr or 'passive-record'} | Scope verification: {reason}",
+                    "raw_evidence": f"Host: {cand} | Resolved IP: {dns_label} | Scope verification: {reason}",
                     "reproduction_steps": "Verify hostname ownership against project scope rules prior to active probing.",
                 }
             )

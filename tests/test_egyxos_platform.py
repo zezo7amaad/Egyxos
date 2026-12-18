@@ -493,6 +493,36 @@ def test_standalone_cli_commands_subdomains_vuln_http_audit_and_ports(capsys) ->
     assert "127.0.0.2" in allowed_json["session"]["scope"]
 
 
+def test_multi_source_passive_subdomain_enumeration_and_wildcard_filtering(monkeypatch) -> None:
+    """Verify concurrent multi-source subdomain discovery merges feeds cleanly even if one source fails."""
+    import app.services.orchestrator as orch
+
+    monkeypatch.setattr(orch, "_fetch_certspotter_subdomains", lambda d: {"api.example.org", "cdn.example.org"})
+    monkeypatch.setattr(orch, "_fetch_crtsh_subdomains", lambda d: (_ for _ in ()).throw(RuntimeError("502 Bad Gateway")))
+    monkeypatch.setattr(orch, "_fetch_hackertarget_subdomains", lambda d: {"www.example.org", "api.example.org"})
+    monkeypatch.setattr(orch, "_fetch_urlscan_subdomains", lambda d: {"portal.example.org"})
+    monkeypatch.setattr(orch, "_fetch_rapiddns_subdomains", lambda d: {"mail.example.org"})
+    monkeypatch.setattr(orch, "_fetch_dns_common_subdomains", lambda d: {"docs.example.org"})
+    monkeypatch.setattr(orch, "_run_optional_binary", lambda *a, **kw: "")
+    monkeypatch.setattr(
+        orch,
+        "_resolve_candidates_dns",
+        lambda cands: {c: ("93.184.216.34", "93.184.216.34") for c in cands},
+    )
+
+    res = orch.run_passive_discovery(
+        "www.example.org",
+        allowed_patterns=["example.org"],
+        denied_patterns=["mail.example.org"],
+    )
+    assert "api.example.org" in res["approved_hosts"]
+    assert "cdn.example.org" in res["approved_hosts"]
+    assert "portal.example.org" in res["approved_hosts"]
+    assert "docs.example.org" in res["approved_hosts"]
+    assert "mail.example.org" in res["blocked_hosts"]
+    assert any("93.184.216.34" in f["raw_evidence"] for f in res["findings"])
+
+
 def test_dashboard_ui_assets_and_overview_routes() -> None:
     """Verify new floating-sidebar dashboard UI, static assets, /console, and /api/overview ranges."""
     home = client.get("/")
