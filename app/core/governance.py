@@ -1,5 +1,6 @@
 import hashlib
 import re
+import threading
 from fnmatch import fnmatch
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlparse
@@ -180,6 +181,9 @@ def evaluate_scope(
     return False, f"Host '{host}' is outside authorized allowlist ({', '.join(allowed_patterns)})."
 
 
+_AUDIT_CHAIN_LOCK = threading.Lock()
+
+
 def record_audit_event(
     db: Session,
     action: str,
@@ -190,27 +194,28 @@ def record_audit_event(
     project_id: int | None = None,
 ) -> AuditLog:
     """Append a tamper-evident SHA-256 hash-chained audit record (FR14, NFR2)."""
-    last_entry = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(1)).first()
-    prev_hash = last_entry.entry_hash if (last_entry and last_entry.entry_hash) else "GENESIS"
-    ts = utcnow()
-    safe_details = redact_sensitive_text(details)
-    payload = f"{prev_hash}|{actor}|{role}|{action}|{target}|{safe_details}|{ts.isoformat()}"
-    entry_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    record = AuditLog(
-        project_id=project_id,
-        actor=actor,
-        role=role,
-        action=action,
-        target=target,
-        details=safe_details,
-        prev_hash=prev_hash,
-        entry_hash=entry_hash,
-        timestamp=ts,
-    )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
-    return record
+    with _AUDIT_CHAIN_LOCK:
+        last_entry = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(1)).first()
+        prev_hash = last_entry.entry_hash if (last_entry and last_entry.entry_hash) else "GENESIS"
+        ts = utcnow()
+        safe_details = redact_sensitive_text(details)
+        payload = f"{prev_hash}|{actor}|{role}|{action}|{target}|{safe_details}|{ts.isoformat()}"
+        entry_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        record = AuditLog(
+            project_id=project_id,
+            actor=actor,
+            role=role,
+            action=action,
+            target=target,
+            details=safe_details,
+            prev_hash=prev_hash,
+            entry_hash=entry_hash,
+            timestamp=ts,
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        return record
 
 
 def verify_audit_chain(db: Session) -> dict[str, object]:

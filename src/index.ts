@@ -42,7 +42,7 @@ export function printHeader(mode: "rich" | "plain" | "json" = "rich"): void {
     return;
   }
   const logo = loadExactBrandLogo();
-  const versionLine = `\u25b8 EGYXOS ADVANCED WEB SECURITY SCANNER  v${getRuntimeVersion()}`;
+  const versionLine = `\u25b8 EGYXOS ADVANCED WEB SECURITY SCANNER v${getRuntimeVersion()}`;
   const out = mode === "plain" || process.env.NO_COLOR
     ? `${logo}\n\n${versionLine}\n`
     : `\x1b[36m${logo}\x1b[0m\n\n\x1b[1;33m${versionLine}\x1b[0m\n`;

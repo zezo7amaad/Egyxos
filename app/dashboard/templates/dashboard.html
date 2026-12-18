@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Egyxos Suite — Security Workspace</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("egyxos_theme") === "dark") {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/dashboard.css" />
+  <script src="/static/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <!-- Mobile Sidebar Overlay -->
+  <div id="mobileOverlay" class="mobile-overlay" onclick="toggleMobileSidebar(false)"></div>
+
+  <!-- =========================================
+       Floating Collapsible Sidebar
+       ========================================= -->
+  <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+    <!-- Profile Header (Opens Project Switcher) -->
+    <div class="profile" onclick="openProjectModal()" role="button" tabindex="0" title="Switch or Create Project Workspace">
+      <div class="avatar">EX</div>
+      <div class="profile-info">
+        <div class="profile-title" id="sidebarProjectName">Egyxos Suite</div>
+        <div class="profile-role">Workspace v{{ app_version }}</div>
+      </div>
+      <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="6 9 12 15 18 9"></polyline>
+      </svg>
+    </div>
+
+    <!-- Real-Time Search Box -->
+    <div class="search-box">
+      <input type="text" id="globalSearch" placeholder="Filter findings &amp; targets..." autocomplete="off" aria-label="Filter findings and targets" />
+      <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+    </div>
+
+    <!-- Top Navigation Group -->
+    <nav class="nav-group" aria-label="Core assessment views">
+      <div class="nav-item active" data-view="overview" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+        </svg>
+        <span class="nav-label">Overview</span>
+      </div>
+
+      <div class="nav-item" data-view="scanner" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <path d="m9 12 2 2 4-4"></path>
+        </svg>
+        <span class="nav-label">Scanner / Launcher</span>
+      </div>
+
+      <div class="nav-item" data-view="targets" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <circle cx="12" cy="12" r="6"></circle>
+          <circle cx="12" cy="12" r="2"></circle>
+        </svg>
+        <span class="nav-label">Targets &amp; Assets</span>
+      </div>
+
+      <div class="nav-item" data-view="findings" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <span class="nav-label">Findings</span>
+      </div>
+    </nav>
+
+    <div class="divider"></div>
+
+    <!-- Bottom Navigation Group -->
+    <nav class="nav-group" aria-label="Operations, modules, and reporting">
+      <div class="nav-item" data-view="scans" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+        <span class="nav-label">Active Scans</span>
+        <span class="badge" id="activeScansBadge" style="display: none;">0</span>
+      </div>
+
+      <div class="nav-item" data-view="modules" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
+        <span class="nav-label">Modules &amp; Playbooks</span>
+      </div>
+
+      <div class="nav-item" data-view="benchmark" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="20" x2="18" y2="10"></line>
+          <line x1="12" y1="20" x2="12" y2="4"></line>
+          <line x1="6" y1="20" x2="6" y2="14"></line>
+        </svg>
+        <span class="nav-label">Benchmark &amp; Audit</span>
+      </div>
+
+      <div class="nav-item" data-view="reports" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+        </svg>
+        <span class="nav-label">Reports</span>
+      </div>
+    </nav>
+
+    <!-- Footer Utility Buttons -->
+    <div class="footer-actions">
+      <button class="action-btn" id="themeToggle" title="Toggle Dark / Light Mode" aria-label="Toggle Dark or Light Mode">
+        <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+        <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path><path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path><path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+      </button>
+
+      <button class="action-btn" onclick="openSettingsModal()" title="Settings &amp; System Doctor" aria-label="Open Settings and System Doctor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+
+      <button class="action-btn" onclick="openNewScanModal()" title="New Scan" aria-label="New Scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+      </button>
+
+      <button class="action-btn" onclick="resetWorkspaceFilters()" title="Reset Filters" aria-label="Reset Filters">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+          <polyline points="16 17 21 12 16 7"></polyline>
+          <line x1="21" y1="12" x2="9" y2="12"></line>
+        </svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- =========================================
+       Main Workspace
+       ========================================= -->
+  <div class="main-wrapper">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="mobile-menu-btn" onclick="toggleMobileSidebar(true)" aria-label="Open navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+        <div>
+          <h1 id="pageTitle" class="page-title">Overview</h1>
+          <div class="status-line">
+            <span class="status-dot-wrap">
+              <span id="connDotPing" class="status-dot-ping"></span>
+              <span id="connDot" class="status-dot"></span>
+            </span>
+            <span id="connStatusText">Egyxos Engine &bull; Online (v{{ app_version }})</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="project-pill" onclick="openProjectModal()" title="Switch or Create Project">
+          <span style="width:8px;height:8px;border-radius:50%;background:var(--primary);"></span>
+          <span id="topbarProjectLabel">Workspace</span>
+          <span class="text-muted">▾</span>
+        </button>
+        <button type="button" class="btn-subtle btn-sm" onclick="openCommandPalette()" title="Quick Command Palette (Ctrl+K)">
+          <span>Quick Actions</span>
+          <span class="kbd-hint">Ctrl+K</span>
+        </button>
+        <a href="/console" class="btn-subtle btn-sm" title="Open Classic Governance Console">Governance</a>
+        <button onclick="openNewScanModal()" class="btn-primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>New Scan</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="workspaceContent" class="animate-fade"></main>
+  </div>
+
+  <!-- =========================================
+       Modal 1: New Scan Launcher
+       ========================================= -->
+  <div id="newScanModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="newScanModalTitle">
+    <div class="surface-card modal-card animate-fade">
+      <div class="card-head">
+        <div>
+          <h3 id="newScanModalTitle" class="card-title">Launch New Assessment</h3>
+          <p class="card-subtitle">Target must match your active project allow/deny scope rules.</p>
+        </div>
+        <button onclick="closeNewScanModal()" class="btn-subtle btn-sm" aria-label="Close modal">✕</button>
+      </div>
+      <form id="newScanForm" style="display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <label class="kpi-label" style="display:block;margin-bottom:6px;" for="modalScanTarget">Target Domain / URL</label>
+          <input type="text" id="modalScanTarget" class="input-field" required placeholder="e.g., dvwa or http://local.egyxos.lab/lab-targets/dvwa" />
+          <div class="pill-bar" style="margin-top:8px;">
+            <button type="button" class="btn-subtle btn-sm" onclick="document.getElementById('modalScanTarget').value='dvwa'">Lab: DVWA</button>
+            <button type="button" class="btn-subtle btn-sm" onclick="document.getElementById('modalScanTarget').value='juice-shop'">Lab: OWASP Juice Shop</button>
+            <button type="button" class="btn-subtle btn-sm" onclick="document.getElementById('modalScanTarget').value='http://127.0.0.1:8080'">Local :8080</button>
+          </div>
+        </div>
+        <div class="two-col-grid" style="gap:12px;">
+          <div>
+            <label class="kpi-label" style="display:block;margin-bottom:6px;" for="modalScanProfile">Scan Profile</label>
+            <select id="modalScanProfile" class="input-field"></select>
+          </div>
+          <div>
+            <label class="kpi-label" style="display:block;margin-bottom:6px;" for="modalScanRps">Rate Limit (Req/sec)</label>
+            <input type="number" id="modalScanRps" class="input-field" value="10" min="0.5" max="100" step="0.5" />
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+          <input type="checkbox" id="modalRequireApproval" style="width:16px;height:16px;accent-color:var(--primary);" />
+          <span>Pause at Supervisor Approval Gate before executing active modules</span>
+        </label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">
+          <button type="button" onclick="closeNewScanModal()" class="btn-subtle">Cancel</button>
+          <button type="submit" class="btn-primary">Start &amp; Stream</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal 2: Inspect PoC & Human Triage Override
+       ========================================= -->
+  <div id="inspectModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="inspectTitle">
+    <div class="surface-card modal-card wide animate-fade">
+      <div class="card-head">
+        <div>
+          <div class="pill-bar" id="inspectBadges" style="margin-bottom:8px;"></div>
+          <h3 id="inspectTitle" class="card-title">Finding Details</h3>
+          <p id="inspectMeta" class="card-subtitle"></p>
+        </div>
+        <button onclick="closeInspectModal()" class="btn-subtle btn-sm" aria-label="Close PoC modal">✕</button>
+      </div>
+
+      <div class="tab-bar" style="margin-bottom:14px;">
+        <button type="button" class="tab-btn active" data-inspect-tab="poc" onclick="switchInspectTab('poc')">PoC Request / Evidence</button>
+        <button type="button" class="tab-btn" data-inspect-tab="ai" onclick="switchInspectTab('ai')">Advisory AI &amp; Fix</button>
+        <button type="button" class="tab-btn" data-inspect-tab="verdict" onclick="switchInspectTab('verdict')">Human Verdict</button>
+      </div>
+
+      <div id="inspectTabPoc" style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <div class="kpi-label" style="margin-bottom:4px;">Technical Summary</div>
+          <p id="inspectSummary" style="margin:0;font-size:13.5px;"></p>
+        </div>
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span class="kpi-label">Proof of Concept (HTTP Request &amp; Sanitized Evidence)</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" onclick="copyInspectCurl()" class="btn-subtle btn-sm">Copy cURL</button>
+              <button type="button" onclick="copyInspectPoc()" class="btn-subtle btn-sm">Copy PoC</button>
+            </div>
+          </div>
+          <pre id="inspectPoc" class="console-box wrap-pre" style="max-height:240px;margin:0;"></pre>
+        </div>
+      </div>
+
+      <div id="inspectTabAi" style="display:none;flex-direction:column;gap:12px;">
+        <div class="bg-subtle" style="padding:14px;border-radius:14px;border:1px solid var(--border-color);">
+          <div class="kpi-label" style="margin-bottom:6px;">Advisory AI Triage (<span id="inspectAiModel"></span>)</div>
+          <p id="inspectAiReasoning" style="margin:0;font-size:13.5px;"></p>
+        </div>
+        <div class="bg-subtle" style="padding:14px;border-radius:14px;border:1px solid var(--border-color);">
+          <div class="kpi-label" style="margin-bottom:6px;">Recommended Remediation</div>
+          <p id="inspectRemediation" style="margin:0;font-size:13.5px;"></p>
+        </div>
+      </div>
+
+      <form id="inspectDecisionForm" style="display:none;flex-direction:column;gap:12px;">
+        <input type="hidden" id="inspectFindingId" />
+        <div class="two-col-grid" style="gap:10px;">
+          <div>
+            <label class="kpi-label" style="display:block;margin-bottom:4px;">Analyst Decision</label>
+            <select id="inspectDecisionSelect" class="input-field">
+              <option value="accepted">Accept Advisory Triage</option>
+              <option value="overridden">Override Severity</option>
+              <option value="dismissed_fp">Dismiss as False Positive</option>
+              <option value="pending_review">Pending Review</option>
+            </select>
+          </div>
+          <div>
+            <label class="kpi-label" style="display:block;margin-bottom:4px;">Final Severity</label>
+            <select id="inspectSeveritySelect" class="input-field">
+              <option value="Critical">Critical</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+              <option value="Info">Info</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="kpi-label" style="display:block;margin-bottom:4px;">Verification Notes (SHA-256 Audited)</label>
+          <input type="text" id="inspectNotesInput" class="input-field" placeholder="Record manual verification evidence or override justification..." />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">
+          <button type="button" onclick="closeInspectModal()" class="btn-subtle">Cancel</button>
+          <button type="submit" class="btn-primary">Save Decision</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal 3: Settings & System Doctor
+       ========================================= -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="surface-card modal-card wide animate-fade">
+      <div class="card-head">
+        <div>
+          <h3 id="settingsModalTitle" class="card-title">Platform Settings &amp; System Doctor</h3>
+          <p class="card-subtitle">Configure rate limiting, AI provider preference, and inspect live diagnostics.</p>
+        </div>
+        <button onclick="closeSettingsModal()" class="btn-subtle btn-sm" aria-label="Close settings">✕</button>
+      </div>
+      <div id="settingsModalBody">Loading settings...</div>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal 4: Project Switcher & Workspace Creator
+       ========================================= -->
+  <div id="projectModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+    <div class="surface-card modal-card wide animate-fade">
+      <div class="card-head">
+        <div>
+          <h3 id="projectModalTitle" class="card-title">Workspace Projects &amp; Authorizations</h3>
+          <p class="card-subtitle">Switch active scope context or create a new authorized assessment project.</p>
+        </div>
+        <button onclick="closeProjectModal()" class="btn-subtle btn-sm" aria-label="Close projects modal">✕</button>
+      </div>
+      <div id="projectListWrap" style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;max-height:210px;overflow-y:auto;"></div>
+      <form onsubmit="submitCreateProject(event)" class="bg-subtle" style="padding:14px;border-radius:14px;border:1px solid var(--border-color);display:flex;flex-direction:column;gap:10px;">
+        <div class="kpi-label">Create New Authorized Project</div>
+        <div class="two-col-grid" style="gap:10px;">
+          <input type="text" id="projNewName" class="input-field" required placeholder="Project Name (e.g., Campus Portal Audit)" />
+          <input type="text" id="projNewAuth" class="input-field" required placeholder="Auth Ref (e.g., AUTH-2026-09)" />
+        </div>
+        <input type="text" id="projNewAllow" class="input-field" required placeholder="Allowed targets (comma-separated, e.g., local.egyxos.lab, 127.0.0.1)" />
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn-primary btn-sm">+ Create &amp; Switch Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal 5: Command Palette (Ctrl+K)
+       ========================================= -->
+  <div id="cmdModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="surface-card modal-card animate-fade">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <input type="text" id="cmdSearchInput" class="input-field" placeholder="Type a command, view, or action (e.g., dvwa, sarif, dark, audit)..." autocomplete="off" />
+        <button onclick="closeCommandPalette()" class="btn-subtle btn-sm">Esc</button>
+      </div>
+      <div id="cmdList" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="surface-card toast" role="status" aria-live="polite">
+    <span style="width:8px;height:8px;border-radius:50%;background:var(--primary);flex-shrink:0;"></span>
+    <span id="toastMsg">Ready</span>
+  </div>
+
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>

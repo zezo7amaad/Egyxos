@@ -1,11 +1,14 @@
 import json
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -137,9 +140,41 @@ app = FastAPI(
 if get_settings().lab_mode:
     app.include_router(lab_router)
 
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+from app.api.dashboard import router as dashboard_api_router, ws_router as dashboard_ws_router  # noqa: E402
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID", "X-Process-Time-Ms"],
+)
+
+
+@app.middleware("http")
+async def security_and_telemetry_headers(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    response.headers["X-Request-ID"] = req_id
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    if not request.url.path.startswith("/lab-targets/"):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
+app.include_router(dashboard_api_router)
+app.include_router(dashboard_ws_router)
+
 _static_dir = Path(__file__).parent / "dashboard" / "static"
 _static_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
+_templates = Jinja2Templates(directory=str(Path(__file__).parent / "dashboard" / "templates"))
 
 
 def _get_pref(db: Session, key: str, default: Any) -> Any:
@@ -345,7 +380,18 @@ def _run_active_phase(scan: ScanSession, project: AssessmentProject, db: Session
 # UI & STATIC ASSET ROUTES
 # ===========================================================================
 @app.get("/", response_class=HTMLResponse)
-def dashboard() -> str:
+def security_dashboard(request: Request) -> HTMLResponse:
+    """Egyxos Security Dashboard (floating sidebar, light/dark, live WebSocket console)."""
+    return _templates.TemplateResponse(
+        request=request,
+        name="dashboard.html",
+        context={"request": request, "app_version": get_settings().app_version},
+    )
+
+
+@app.get("/console", response_class=HTMLResponse)
+def governance_console() -> str:
+    """Full governance console (projects, approval gates, benchmark, audit chain, academy)."""
     template = Path(__file__).parent / "dashboard" / "templates" / "index.html"
     return template.read_text(encoding="utf-8")
 

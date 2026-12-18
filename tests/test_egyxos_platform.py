@@ -255,7 +255,7 @@ def test_redaction_and_branding_sanitizers() -> None:
 
 
 def test_brand_header_byte_exact_across_rich_plain_and_json_modes(capsys) -> None:
-    """Verify exact byte-for-byte static brand logo preservation across rich, plain, and json modes."""
+    """Verify static EGYXOS wordmark preservation, dynamic version banner, and rich/plain/json output modes."""
     from pathlib import Path
     from app.cli import main as cli_main
     from app.core.branding import OutputMode, build_session_brand_header, load_exact_brand_logo
@@ -267,11 +267,13 @@ def test_brand_header_byte_exact_across_rich_plain_and_json_modes(capsys) -> Non
 
     lines = logo.split("\n")
     assert len(lines) == 6
-    leading_spaces = [len(line) - len(line.lstrip(" ")) for line in lines]
-    assert leading_spaces == [1, 5, 4, 4, 4, 16]
+    assert all("\t" not in line for line in lines)
+    assert all(54 <= len(line) <= 60 for line in lines)
+    assert lines[0].startswith(" ______")
+    assert lines[-1].startswith("|______|") and lines[-1].endswith("|_____/")
 
     ver = get_settings().app_version
-    expected_ver_line = f"\u25b8 EGYXOS ADVANCED WEB SECURITY SCANNER  v{ver}"
+    expected_ver_line = f"\u25b8 EGYXOS ADVANCED WEB SECURITY SCANNER v{ver}"
 
     # Plain mode: exact logo + blank line + version line, zero ANSI escapes
     plain_out = build_session_brand_header(OutputMode.plain)
@@ -282,6 +284,7 @@ def test_brand_header_byte_exact_across_rich_plain_and_json_modes(capsys) -> Non
     rich_out = build_session_brand_header(OutputMode.rich)
     assert logo in rich_out
     assert expected_ver_line in rich_out
+    assert "\x1b[" in rich_out
 
     # JSON mode: never renders ASCII logo; API returns structured metadata
     assert build_session_brand_header(OutputMode.json) == ""
@@ -292,13 +295,16 @@ def test_brand_header_byte_exact_across_rich_plain_and_json_modes(capsys) -> Non
     api_json = client.get("/api/v1/brand-header", params={"mode": "json"})
     assert api_json.status_code == 200
     assert api_json.json()["version"] == ver
-    assert "/\\" not in api_json.text
+    assert "|______|" not in api_json.text
 
     # Interactive CLI scan session in plain vs json mode
     rc_plain = cli_main(["scan", "dvwa", "--output", "plain"])
     assert rc_plain == 0
     captured_plain = capsys.readouterr().out
     assert captured_plain.startswith(plain_out)
+    assert "\x1b[" not in captured_plain
+    assert "SECURITY FINDING" in captured_plain
+    assert "SCAN SUMMARY" in captured_plain
 
     rc_json = cli_main(["scan", "dvwa", "--output", "json"])
     assert rc_json == 0
@@ -306,5 +312,261 @@ def test_brand_header_byte_exact_across_rich_plain_and_json_modes(capsys) -> Non
     import json as _json
     parsed_json = _json.loads(captured_json)
     assert logo not in captured_json
+    assert "╭─" not in captured_json
     assert parsed_json["scanner"]["version"] == ver
+    assert parsed_json["statistics"]["actionable_findings"] >= 1
+
+
+def test_banner_emitted_once_per_session_and_not_repeated_per_finding(capsys) -> None:
+    """Ensure the brand header renders once per interactive session and never repeats per finding."""
+    import io
+    from app.cli import main as cli_main
+    from app.core.branding import (
+        OutputMode,
+        has_emitted_banner,
+        load_exact_brand_logo,
+        reset_banner_session,
+        write_brand_header,
+    )
+
+    reset_banner_session()
+    assert not has_emitted_banner()
+    buf = io.StringIO()
+    assert write_brand_header(OutputMode.plain, stream=buf, once_per_session=True) is True
+    assert has_emitted_banner()
+    assert write_brand_header(OutputMode.plain, stream=buf, once_per_session=True) is False
+    logo = load_exact_brand_logo()
+    assert buf.getvalue().count(logo) == 1
+
+    for mode in ("rich", "plain"):
+        rc = cli_main(["scan", "dvwa", "--output", mode])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert out.count("EGYXOS ADVANCED WEB SECURITY SCANNER") == 1
+        assert out.count(logo) == 1
+
+
+def test_finding_panel_dynamic_fields_and_long_url_wrapping() -> None:
+    """Verify SECURITY FINDING panel alignment with long URLs/evidence and dynamic omission of missing fields."""
+    import re
+    from app.core.branding import OutputMode, PANEL_WIDTH, render_finding_panel
+
+    ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+    long_url = (
+        "http://local.egyxos.lab/lab-targets/dvwa/vulnerabilities/sqli/"
+        "?user_id=104&redirect_uri=https%3A%2F%2Flocal.egyxos.lab%2Fcallback%2Fvery-long-path-segment-that-exceeds-eighty-columns"
+    )
+    long_ev = (
+        f"GET {long_url} -> HTTP 500 | Matched error signature 'SQL syntax': "
+        + ("You have an error in your SQL syntax near unexpected token " * 4).strip()
+    )
+    full_finding = {
+        "final_severity": "Critical",
+        "confidence": "Confirmed",
+        "title": "Database SQL Syntax Error Disclosure Across Long Parameterized Endpoint",
+        "category": "Injection Surface",
+        "cwe_id": "CWE-89",
+        "endpoint": long_url,
+        "raw_evidence": long_ev,
+    }
+
+    plain_panel = render_finding_panel(full_finding, mode=OutputMode.plain)
+    assert "\x1b[" not in plain_panel
+    assert "CONFIDENCE - CONFIRMED" in plain_panel
+    assert "Parameter   user_id, redirect_uri" in plain_panel
+    assert "Class       Injection Surface (CWE-89)" in plain_panel
+    for line in plain_panel.splitlines():
+        assert len(line) == PANEL_WIDTH
+
+    rich_panel = render_finding_panel(full_finding, mode=OutputMode.rich)
+    assert "\x1b[" in rich_panel
+    for line in rich_panel.splitlines():
+        assert len(ansi_re.sub("", line)) == PANEL_WIDTH
+
+    minimal_finding = {
+        "raw_severity": "Medium",
+        "title": "Missing Security Header",
+        "category": "Security Misconfiguration",
+        "endpoint": "http://local.egyxos.lab/health",
+        "raw_evidence": "X-Frame-Options header absent",
+    }
+    minimal_panel = render_finding_panel(minimal_finding, mode=OutputMode.plain)
+    assert "CONFIDENCE -" not in minimal_panel
+    assert "Parameter" not in minimal_panel
+    for line in minimal_panel.splitlines():
+        assert len(line) == PANEL_WIDTH
+
+
+def test_cli_output_modes_blocked_and_subcommands(capsys, monkeypatch) -> None:
+    """Verify scope-blocked scan output, NO_COLOR fallback, and subcommand JSON/plain formatting."""
+    import json as _json
+    from app.cli import main as cli_main
+
+    rc_blocked_plain = cli_main(["scan", "https://outside.example.com", "--output", "plain"])
+    assert rc_blocked_plain == 1
+    out_blocked_plain = capsys.readouterr().out
+    assert "BLOCKED" in out_blocked_plain
+    assert "\x1b[" not in out_blocked_plain
+
+    rc_blocked_json = cli_main(["scan", "https://outside.example.com", "--output", "json"])
+    assert rc_blocked_json == 1
+    parsed_blocked = _json.loads(capsys.readouterr().out)
+    assert parsed_blocked["status"] == "BLOCKED"
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    rc_no_color = cli_main(["modules", "--output", "rich"])
+    assert rc_no_color == 0
+    assert "\x1b[" not in capsys.readouterr().out
+
+
+def test_dashboard_ui_assets_and_overview_routes() -> None:
+    """Verify new floating-sidebar dashboard UI, static assets, /console, and /api/overview ranges."""
+    home = client.get("/")
+    assert home.status_code == 200
+    assert 'class="sidebar"' in home.text
+    assert "/static/dashboard.css" in home.text
+    assert "/static/dashboard.js" in home.text
+    assert "/static/chart.umd.min.js" in home.text
+
+    css = client.get("/static/dashboard.css")
+    assert css.status_code == 200
+    assert "#e8ecf4" in css.text
+    assert "#0b0e14" in css.text
+
+    console = client.get("/console")
+    assert console.status_code == 200
+
+    for rng in ("7D", "30D", "1Y"):
+        ov = client.get("/api/overview", params={"range": rng})
+        assert ov.status_code == 200
+        body = ov.json()
+        assert "kpis" in body and "chart" in body
+        assert body["chart"]["range"] == rng
+
+
+def test_dashboard_targets_and_websocket_live_scan() -> None:
+    """Verify /api/targets CRUD, scope blocking, async scan execution, WebSocket streaming, PoC detail, and report export."""
+    with TestClient(app) as live_client:
+        # Ensure clean scope rule add & delete
+        t_list = live_client.get("/api/targets")
+        assert t_list.status_code == 200
+        added = live_client.post("/api/targets", json={"pattern": "api.lab.egyxos.local", "rule_type": "allow", "notes": "test"})
+        assert added.status_code == 201
+        rule_id = added.json()["id"]
+        deleted = live_client.delete(f"/api/targets/{rule_id}")
+        assert deleted.status_code == 200
+
+        # Out-of-scope target blocked
+        blocked = live_client.post("/api/scans", json={"target": "https://evil-outside.example.com", "profile": "standard"})
+        assert blocked.status_code == 403
+
+        # Launch async scan against isolated DVWA lab target
+        started = live_client.post("/api/scans", json={"target": "dvwa", "profile": "standard", "rate_limit_rps": 50.0})
+        assert started.status_code == 202
+        scan_id = started.json()["id"]
+
+        events = []
+        with live_client.websocket_connect(f"/ws/scans/{scan_id}") as ws:
+            while True:
+                ev = ws.receive_json()
+                events.append(ev)
+                if ev.get("type") == "end":
+                    break
+
+        banners = [e["message"] for e in events if e.get("type") == "banner"]
+        assert banners
+        from app.core.branding import load_exact_brand_logo
+        assert load_exact_brand_logo() in banners[0]
+        assert any(e.get("status") == "COMPLETED" and e.get("progress") == 100 for e in events)
+
+        findings = live_client.get("/api/findings", params={"scan_id": scan_id}).json()
+        assert len(findings) >= 4
+        detail = live_client.get(f"/api/findings/{findings[0]['id']}").json()
+        assert "poc" in detail and "request" in detail["poc"] and "response" in detail["poc"]
+
+        md_rep = live_client.get("/api/reports/export", params={"format": "markdown", "scan_id": scan_id, "download": "false"})
+        assert md_rep.status_code == 200
+        assert "egyxos" in md_rep.text.lower()
+        assert "subfinder" not in md_rep.text.lower()
+        assert "nuclei" not in md_rep.text.lower()
+
+        json_rep = live_client.get("/api/reports/export", params={"format": "json", "scan_id": scan_id, "download": "false"})
+        assert json_rep.status_code == 200
+        assert json_rep.json()["scan"]["id"] == scan_id
+
+
+def test_enterprise_backend_headers_bulk_triage_sarif_csv_and_cancel() -> None:
+    """Verify security/telemetry middleware, /api/assets, bulk triage, SARIF/CSV export, and scan cancel/delete."""
+    with TestClient(app) as live_client:
+        # Security headers & telemetry present on dashboard & API, absent on /lab-targets/dvwa
+        home = live_client.get("/")
+        assert home.status_code == 200
+        assert home.headers.get("x-content-type-options") == "nosniff"
+        assert home.headers.get("x-request-id")
+        assert home.headers.get("x-process-time-ms")
+
+        dvwa_lab = live_client.get("/lab-targets/dvwa")
+        assert dvwa_lab.status_code == 200
+        assert "x-frame-options" not in {k.lower() for k in dvwa_lab.headers.keys()}
+
+        ov = live_client.get("/api/overview", params={"range": "7D"})
+        assert ov.status_code == 200
+        assert "risk_score" in ov.json()["kpis"]
+        assert len(ov.json()["projects"]) >= 1
+
+        # Approval-gated pause + cancel + delete lifecycle
+        paused = live_client.post(
+            "/api/scans",
+            json={"target": "dvwa", "profile": "standard", "require_approval": True},
+        )
+        assert paused.status_code == 202
+        paused_id = paused.json()["id"]
+        assert paused.json()["status"] == "PAUSED_AT_APPROVAL_GATE"
+
+        cancelled = live_client.post(f"/api/scans/{paused_id}/cancel")
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "BLOCKED"
+
+        deleted = live_client.delete(f"/api/scans/{paused_id}")
+        assert deleted.status_code == 200
+
+        # Full scan -> /api/assets + bulk triage + CSV & SARIF 2.1.0 + SHA-256 chain intact
+        started = live_client.post("/api/scans", json={"target": "dvwa", "profile": "standard", "rate_limit_rps": 50.0})
+        assert started.status_code == 202
+        scan_id = started.json()["id"]
+        with live_client.websocket_connect(f"/ws/scans/{scan_id}") as ws:
+            while True:
+                if ws.receive_json().get("type") == "end":
+                    break
+
+        assets = live_client.get("/api/assets", params={"scan_id": scan_id})
+        assert assets.status_code == 200
+        assert any(a["is_live"] for a in assets.json())
+
+        findings = live_client.get("/api/findings", params={"scan_id": scan_id}).json()
+        target_ids = [f["id"] for f in findings[:2]]
+        bulk = live_client.post(
+            "/api/findings/bulk-decision",
+            json={"finding_ids": target_ids, "decision": "accepted", "notes": "Bulk verified"},
+        )
+        assert bulk.status_code == 200
+        assert bulk.json()["updated"] == len(target_ids)
+
+        csv_rep = live_client.get("/api/reports/export", params={"format": "csv", "scan_id": scan_id, "download": "false"})
+        assert csv_rep.status_code == 200
+        assert "CheckID,Title,FinalSeverity" in csv_rep.text
+
+        sarif_rep = live_client.get("/api/reports/export", params={"format": "sarif", "scan_id": scan_id, "download": "false"})
+        assert sarif_rep.status_code == 200
+        sarif_json = sarif_rep.json()
+        assert sarif_json["version"] == "2.1.0"
+        assert sarif_json["runs"][0]["tool"]["driver"]["name"] == "Egyxos"
+        assert "subfinder" not in sarif_rep.text.lower()
+        assert "nuclei" not in sarif_rep.text.lower()
+
+        audit_ok = live_client.get("/api/v1/audit/verify")
+        assert audit_ok.status_code == 200
+        assert audit_ok.json()["valid"] is True
+
+
 
