@@ -179,86 +179,86 @@ async function api(request: http.IncomingMessage, response: http.ServerResponse,
     return;
   }
 
+  if (route === "/api/approvals" && request.method === "GET") {
+    const approvals = listProjects().flatMap((project) => listSessions(project.name).flatMap((session) =>
+      session.approvals.map((approval) => ({ ...approval, project: project.name, sessionId: session.id })),
+    ));
+    json(response, 200, { data: approvals });
+    return;
+  }
+
+  if (route === "/api/approvals" && request.method === "POST") {
+    const approver = requireRole(request, response, "approve");
+    if (!approver) return;
+    const body = await readBody(request);
+    if (typeof body.project !== "string" || typeof body.sessionId !== "string"
+      || typeof body.tool !== "string" || typeof body.target !== "string" || typeof body.reason !== "string") {
+      error(response, 400, "project, sessionId, tool, target, and reason are required.", "VALIDATION_ERROR");
+      return;
+    }
+    const tool = getToolRegistry().find((entry) => entry.name === body.tool);
+    if (!tool) return error(response, 404, "Requested module is not registered.", "TOOL_NOT_FOUND");
+    if (!tool.requiresApproval) return error(response, 422, "This module does not require an approval record.", "APPROVAL_NOT_REQUIRED");
+    const project = ensureProject(body.project);
+    const sessionId = assertSafeName(body.sessionId, "Session ID");
+    const sessionFile = safeChildPath(path.join(project.path, "sessions"), `${sessionId}.json`, "Session ID");
+    if (!fs.existsSync(sessionFile)) return error(response, 404, "Assessment session not found.", "NOT_FOUND");
+    const session = JSON.parse(fs.readFileSync(sessionFile, "utf8")) as SessionRecord;
+    const validation = validateTarget(body.target, project.scope);
+    if (!validation.ok) return error(response, 422, validation.reason ?? "Target is outside the authorized scope.", "OUT_OF_SCOPE");
+    const approval: ApprovalRequest = {
+      id: `approval-${Date.now().toString(36)}`,
+      tool: body.tool,
+      target: body.target,
+      scope: project.scope,
+      reason: body.reason,
+      status: "pending",
+    };
+    session.approvals = [...session.approvals, approval];
+    session.updatedAt = new Date().toISOString();
+    fs.writeFileSync(sessionFile, JSON.stringify(session, null, 2));
+    const db = new DatabaseService();
+    await db.logEvent("approval_requested", { project: project.name, sessionId, approvalId: approval.id, actor: approver.user!.username });
+    await db.close();
+    json(response, 201, { data: { ...approval, project: project.name, sessionId } });
+    return;
+  }
+
+  const approvalMatch = route.match(/^\/api\/approvals\/([^/]+)$/);
+  if (approvalMatch && request.method === "PATCH") {
+    const approver = requireRole(request, response, "approve");
+    if (!approver) return;
+    const body = await readBody(request);
+    if (body.status !== "approved" && body.status !== "denied") return error(response, 400, "status must be approved or denied.", "VALIDATION_ERROR");
+    const approvalId = decodeURIComponent(approvalMatch[1]);
+    const projectName = typeof body.project === "string" ? body.project : undefined;
+    const projects = projectName ? [openProject(projectName)] : listProjects();
+    for (const project of projects) {
+      const sessionFiles = fs.existsSync(path.join(project.path, "sessions")) ? fs.readdirSync(path.join(project.path, "sessions")).filter((file) => file.endsWith(".json")) : [];
+      for (const sessionFileName of sessionFiles) {
+        const sessionFile = path.join(project.path, "sessions", sessionFileName);
+        const session = JSON.parse(fs.readFileSync(sessionFile, "utf8")) as SessionRecord;
+        const approval = session.approvals.find((entry) => entry.id === approvalId);
+        if (approval) {
+          approval.status = body.status;
+          session.updatedAt = new Date().toISOString();
+          fs.writeFileSync(sessionFile, JSON.stringify(session, null, 2));
+          const db = new DatabaseService();
+          await db.logEvent("approval_updated", { project: project.name, approvalId, status: approval.status, actor: approver.user!.username });
+          await db.close();
+          json(response, 200, { data: { ...approval, project: project.name, sessionId: session.id } });
+          return;
+        }
+      }
+    }
+    error(response, 404, "Approval request not found.", "NOT_FOUND");
+    return;
+  }
+
   if (route === "/api/scans" && request.method === "POST") {
     const body = await readBody(request);
     if (typeof body.project !== "string" || typeof body.target !== "string") {
       error(response, 400, "project and target are required.", "VALIDATION_ERROR");
-      return;
-    }
-
-    if (route === "/api/approvals" && request.method === "GET") {
-      const approvals = listProjects().flatMap((project) => listSessions(project.name).flatMap((session) =>
-        session.approvals.map((approval) => ({ ...approval, project: project.name, sessionId: session.id })),
-      ));
-      json(response, 200, { data: approvals });
-      return;
-    }
-
-    if (route === "/api/approvals" && request.method === "POST") {
-      const approver = requireRole(request, response, "approve");
-      if (!approver) return;
-      const body = await readBody(request);
-      if (typeof body.project !== "string" || typeof body.sessionId !== "string"
-        || typeof body.tool !== "string" || typeof body.target !== "string" || typeof body.reason !== "string") {
-        error(response, 400, "project, sessionId, tool, target, and reason are required.", "VALIDATION_ERROR");
-        return;
-      }
-      const tool = getToolRegistry().find((entry) => entry.name === body.tool);
-      if (!tool) return error(response, 404, "Requested tool is not registered.", "TOOL_NOT_FOUND");
-      if (!tool.requiresApproval) return error(response, 422, "This tool does not require an approval record.", "APPROVAL_NOT_REQUIRED");
-      const project = ensureProject(body.project);
-      const sessionId = assertSafeName(body.sessionId, "Session ID");
-      const sessionFile = safeChildPath(path.join(project.path, "sessions"), `${sessionId}.json`, "Session ID");
-      if (!fs.existsSync(sessionFile)) return error(response, 404, "Assessment session not found.", "NOT_FOUND");
-      const session = JSON.parse(fs.readFileSync(sessionFile, "utf8")) as SessionRecord;
-      const validation = validateTarget(body.target, project.scope);
-      if (!validation.ok) return error(response, 422, validation.reason ?? "Target is outside the authorized scope.", "OUT_OF_SCOPE");
-      const approval: ApprovalRequest = {
-        id: `approval-${Date.now().toString(36)}`,
-        tool: body.tool,
-        target: body.target,
-        scope: project.scope,
-        reason: body.reason,
-        status: "pending",
-      };
-      session.approvals = [...session.approvals, approval];
-      session.updatedAt = new Date().toISOString();
-      fs.writeFileSync(sessionFile, JSON.stringify(session, null, 2));
-      const db = new DatabaseService();
-      await db.logEvent("approval_requested", { project: project.name, sessionId, approvalId: approval.id, actor: approver.user!.username });
-      await db.close();
-      json(response, 201, { data: { ...approval, project: project.name, sessionId } });
-      return;
-    }
-
-    const approvalMatch = route.match(/^\/api\/approvals\/([^/]+)$/);
-    if (approvalMatch && request.method === "PATCH") {
-      const approver = requireRole(request, response, "approve");
-      if (!approver) return;
-      const body = await readBody(request);
-      if (body.status !== "approved" && body.status !== "denied") return error(response, 400, "status must be approved or denied.", "VALIDATION_ERROR");
-      const approvalId = decodeURIComponent(approvalMatch[1]);
-      const projectName = typeof body.project === "string" ? body.project : undefined;
-      const projects = projectName ? [openProject(projectName)] : listProjects();
-      for (const project of projects) {
-        const sessionFiles = fs.existsSync(path.join(project.path, "sessions")) ? fs.readdirSync(path.join(project.path, "sessions")).filter((file) => file.endsWith(".json")) : [];
-        for (const sessionFileName of sessionFiles) {
-          const sessionFile = path.join(project.path, "sessions", sessionFileName);
-          const session = JSON.parse(fs.readFileSync(sessionFile, "utf8")) as SessionRecord;
-          const approval = session.approvals.find((entry) => entry.id === approvalId);
-          if (approval) {
-            approval.status = body.status;
-            session.updatedAt = new Date().toISOString();
-            fs.writeFileSync(sessionFile, JSON.stringify(session, null, 2));
-            const db = new DatabaseService();
-            await db.logEvent("approval_updated", { project: project.name, approvalId, status: approval.status, actor: approver.user!.username });
-            await db.close();
-            json(response, 200, { data: { ...approval, project: project.name, sessionId: session.id } });
-            return;
-          }
-        }
-      }
-      error(response, 404, "Approval request not found.", "NOT_FOUND");
       return;
     }
     const project = ensureProject(body.project);

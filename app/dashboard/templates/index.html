@@ -3,32 +3,746 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Egyxos Assessment Console</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="description" content="Egyxos — AI-Assisted Web Reconnaissance and Vulnerability Assessment Platform">
+  <title>Egyxos · AI-Assisted Web Reconnaissance &amp; Vulnerability Assessment Platform</title>
+  <link rel="stylesheet" href="/static/styles.css">
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100">
-  <main class="mx-auto max-w-7xl p-6">
-    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-6">
-      <div class="flex items-center gap-4"><img src="/assets/logo.svg" class="h-12 w-12 rounded-xl bg-blue-500 p-2" alt="Egyxos logo"><div><p class="text-xs uppercase tracking-[.25em] text-blue-300">Egyxos</p><h1 class="text-2xl font-bold">Assessment Console</h1></div></div>
-      <span class="rounded-full border border-emerald-700 bg-emerald-950 px-3 py-1 text-xs text-emerald-300">Lab mode · explicit approval required</span>
-    </header>
-    <section class="mt-8 grid gap-5 lg:grid-cols-[380px_1fr]">
-      <aside class="space-y-5">
-        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><h2 class="font-semibold">Authorized scope</h2><p class="mt-1 text-sm text-slate-400">Only targets matching this allowlist can be assessed.</p><form id="scope-form" class="mt-4 space-y-3"><input id="scope-name" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" placeholder="Scope name" value="Local evaluation lab"><input id="scope-targets" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" value="localhost,127.0.0.1,juice-shop,dvwa"><button class="w-full rounded-lg bg-blue-600 px-3 py-2 font-semibold hover:bg-blue-500">Save scope</button></form></div>
-        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><h2 class="font-semibold">Start assessment</h2><form id="scan-form" class="mt-4 space-y-3"><select id="scan-scope" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"></select><input id="scan-target" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" value="localhost"><select id="scan-mode" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"><option value="passive_recon">Passive Recon</option><option value="full_reconnaissance">Full Reconnaissance</option><option value="active_vuln">Active Vulnerability Scan</option></select><label class="flex gap-2 text-sm"><input type="checkbox" name="tool" value="subfinder" checked> subfinder</label><label class="flex gap-2 text-sm"><input type="checkbox" name="tool" value="httpx" checked> httpx</label><label class="flex gap-2 text-sm"><input type="checkbox" name="tool" value="nuclei"> nuclei</label><button class="w-full rounded-lg bg-amber-500 px-3 py-2 font-semibold text-slate-950 hover:bg-amber-400">Plan assessment</button></form></div>
-      </aside>
-      <section class="space-y-5"><div id="message" class="hidden rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm"></div><div class="grid gap-4 sm:grid-cols-3"><div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><p class="text-sm text-slate-400">Scopes</p><strong id="scope-count" class="mt-2 block text-3xl">0</strong></div><div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><p class="text-sm text-slate-400">Assessments</p><strong id="scan-count" class="mt-2 block text-3xl">0</strong></div><div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><p class="text-sm text-slate-400">Findings</p><strong id="finding-count" class="mt-2 block text-3xl">0</strong></div></div><div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><div class="flex items-center justify-between"><h2 class="font-semibold">Assessments &amp; approval gates</h2><button id="refresh" class="text-sm text-blue-300">Refresh</button></div><div id="scans" class="mt-4 space-y-3"></div></div><div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><h2 class="font-semibold">AI-triaged findings</h2><div id="findings" class="mt-4 space-y-3"></div></div><div class="rounded-2xl border border-slate-800 bg-slate-900 p-5"><h2 class="font-semibold">Audit log</h2><div id="audit" class="mt-4 space-y-2 text-sm text-slate-400"></div></div></section>
+<body>
+  <a href="#main-workspace" class="skip-link">Skip to main content</a>
+
+  <div class="app-layout">
+    <!-- =================================================================
+         PRIMARY SIDEBAR NAVIGATION
+         ================================================================= -->
+    <aside class="sidebar" aria-label="Primary platform navigation">
+      <div class="brand-box">
+        <div class="brand-logo">
+          <img src="/assets/logo.svg" alt="Egyxos emblem">
+        </div>
+        <div>
+          <p class="brand-title">EGYXOS</p>
+          <span class="brand-sub">Assessment Platform v2.0</span>
+        </div>
+      </div>
+
+      <div class="project-selector-box">
+        <label class="field-eyebrow" for="global-project-select">Active Project Scope</label>
+        <select id="global-project-select" class="input" aria-label="Select active project"></select>
+      </div>
+
+      <div class="nav-group-label">Core Academic Workflow</div>
+      <nav class="nav-menu" role="navigation" aria-label="Core sections">
+        <button type="button" class="nav-btn active" data-view="overview" aria-current="page">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">⌂</span><span>Dashboard Overview</span></span>
+        </button>
+        <button type="button" class="nav-btn" data-view="projects">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">◎</span><span>Projects &amp; Scope Rules</span></span>
+          <span class="nav-pill" id="nav-projects-count">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="new-scan">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">▶</span><span>New Assessment</span></span>
+        </button>
+        <button type="button" class="nav-btn" data-view="findings">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">◆</span><span>Findings &amp; Assets</span></span>
+          <span class="nav-pill" id="nav-findings-count">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="history">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">◷</span><span>Operations &amp; Approvals</span></span>
+          <span class="nav-pill warn" id="nav-approvals-count">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="reports">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">▤</span><span>Reports &amp; Audit Log</span></span>
+        </button>
+      </nav>
+
+      <div class="nav-group-label">Advanced &amp; Evaluation</div>
+      <nav class="nav-menu" role="navigation" aria-label="Advanced and academic modules">
+        <button type="button" class="nav-btn" data-view="tools">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">⚙</span><span>Integrated Modules &amp; Playbooks</span></span>
+          <span class="nav-pill">10</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="evaluation">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">📊</span><span>Benchmark Evaluation</span></span>
+        </button>
+        <button type="button" class="nav-btn" data-view="settings">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">✚</span><span>Settings &amp; System Doctor</span></span>
+        </button>
+        <button type="button" class="nav-btn" data-view="help">
+          <span class="nav-btn-left"><span class="nav-icon" aria-hidden="true">?</span><span>Academy &amp; Documentation</span></span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="gov-pill" id="audit-status-pill">
+          <span class="dot" id="audit-status-dot"></span>
+          <span id="audit-status-text">Audit Chain Verified</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="contrast-toggle-btn" aria-pressed="false">
+          ◑ Toggle High Contrast (WCAG AA)
+        </button>
+      </div>
+    </aside>
+
+    <!-- =================================================================
+         MAIN WORKSPACE
+         ================================================================= -->
+    <div class="workspace-main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="view-heading">Dashboard Overview</h1>
+          <p id="view-subheading">Scope-controlled reconnaissance, vulnerability orchestration, and advisory AI triage</p>
+        </div>
+        <div class="topbar-controls">
+          <div class="role-select-wrap">
+            <label for="operator-role-select">Active Actor:</label>
+            <select id="operator-role-select" aria-label="Switch active operator role for demonstration">
+              <option value="Abdelaziz Mohamed (Tester)">Abdelaziz Mohamed (Tester)</option>
+              <option value="Dr. Marwa Khashaba (Reviewer)">Dr. Marwa Khashaba (Supervisor / Reviewer)</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="global-refresh-btn">↻ Refresh Data</button>
+          <button type="button" class="btn btn-primary btn-sm" data-jump="new-scan">+ Launch Assessment</button>
+        </div>
+      </header>
+
+      <main id="main-workspace" class="view-container" tabindex="-1">
+
+        <!-- =============================================================
+             VIEW 1: DASHBOARD OVERVIEW
+             ============================================================= -->
+        <section id="view-overview" class="view-panel">
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-label"><span>Authorized Projects</span><span>◎</span></div>
+              <div class="kpi-value" id="kpi-projects">0</div>
+              <div class="kpi-sub">Allow/deny scope rules enforced</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label"><span>Assessment Runs</span><span>◷</span></div>
+              <div class="kpi-value" id="kpi-scans">0</div>
+              <div class="kpi-sub"><span id="kpi-pending-gates">0</span> awaiting approval gate</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label"><span>Discovered Assets</span><span>🌐</span></div>
+              <div class="kpi-value" id="kpi-assets">0</div>
+              <div class="kpi-sub"><span id="kpi-live-assets">0</span> verified live HTTP services</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label"><span>Actionable Findings</span><span>◆</span></div>
+              <div class="kpi-value" id="kpi-actionable">0</div>
+              <div class="kpi-sub"><span id="kpi-pending-review">0</span> awaiting human review</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label"><span>Flagged Likely FPs</span><span>⚑</span></div>
+              <div class="kpi-value" id="kpi-fps">0</div>
+              <div class="kpi-sub">Retained transparently with reasoning</div>
+            </article>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Scope-Controlled 8-Stage Assessment Pipeline</h2>
+                <p class="card-subtitle">Automated handoffs across passive discovery, scope filtering, human approval gates, active probing, normalization, and advisory AI triage.</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-gold btn-sm" id="quick-dvwa-btn">⚡ Quick Demo: Assess DVWA Lab</button>
+                <button type="button" class="btn btn-primary btn-sm" id="quick-juiceshop-btn">⚡ Quick Demo: Assess OWASP Juice Shop</button>
+              </div>
+            </div>
+            <div class="pipeline-strip" aria-label="Assessment workflow stages">
+              <div class="pipeline-step"><strong>1. Scope &amp; Auth</strong><span>Allow/deny + ref</span></div>
+              <div class="pipeline-step"><strong>2. Scope Gate</strong><span>100% boundary check</span></div>
+              <div class="pipeline-step"><strong>3. Surface Recon</strong><span>Passive enumeration</span></div>
+              <div class="pipeline-step"><strong>4. Host Filter</strong><span>Block 3rd-party hosts</span></div>
+              <div class="pipeline-step gate"><strong>5. Approval Gate</strong><span>Human sign-off</span></div>
+              <div class="pipeline-step"><strong>6. Probe &amp; Scan</strong><span>Rate-limited checks</span></div>
+              <div class="pipeline-step"><strong>7. Advisory AI</strong><span>Redacted FP triage</span></div>
+              <div class="pipeline-step"><strong>8. Human Review</strong><span>Override &amp; report</span></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Pending Active-Scan Approval Gates</h2>
+                  <p class="card-subtitle">Active probing and vulnerability engines pause until explicitly approved (FR8).</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-jump="history">View All Runs →</button>
+              </div>
+              <div id="overview-pending-gates"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Actionable Severity Distribution</h2>
+                  <p class="card-subtitle">Paired with non-color geometric symbols for WCAG 2.2 Level AA accessibility.</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-jump="findings">Open Findings →</button>
+              </div>
+              <div class="sev-bars" id="overview-severity-bars"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h2>Recent Assessment Operations</h2>
+              </div>
+              <div id="overview-recent-scans"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h2>Priority Findings Requiring Analyst Decision</h2>
+              </div>
+              <div id="overview-priority-findings"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 2: PROJECTS & SCOPE GOVERNANCE (FR1, FR2, FR3)
+             ============================================================= -->
+        <section id="view-projects" class="view-panel" hidden>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Create Authorized Project &amp; Scope Policy</h2>
+                  <p class="card-subtitle">Requires a written authorization reference and explicit allow/deny boundaries (FR1, FR2).</p>
+                </div>
+              </div>
+              <form id="create-project-form">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="proj-name">Project Name *</label>
+                    <input id="proj-name" class="input" required placeholder="e.g., Campus Web Portal Review">
+                  </div>
+                  <div class="form-field">
+                    <label for="proj-owner">Lead Operator *</label>
+                    <input id="proj-owner" class="input" required value="Abdelaziz Mohamed">
+                  </div>
+                </div>
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="proj-auth-ref">Written Authorization Reference (FR2) *</label>
+                    <input id="proj-auth-ref" class="input" required placeholder="e.g., AUTH-2026-ENGAGEMENT-04">
+                  </div>
+                  <div class="form-field">
+                    <label for="proj-rps">Per-Target Rate Limit (Req/Sec — NFR3)</label>
+                    <input id="proj-rps" type="number" step="0.5" min="0.5" max="50" class="input" value="5.0" required>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="proj-allow">Allowed Domains / IPs / CIDRs (comma-separated) *</label>
+                  <input id="proj-allow" class="input" required placeholder="local.egyxos.lab, *.local.egyxos.lab, 127.0.0.1, dvwa, juice-shop">
+                </div>
+                <div class="form-field">
+                  <label for="proj-deny">Explicit Deny Rules — Always Override Allow (comma-separated)</label>
+                  <input id="proj-deny" class="input" placeholder="restricted.local.egyxos.lab, 169.254.0.0/16">
+                </div>
+                <div class="form-field">
+                  <label for="proj-desc">Authorization &amp; Scope Notes</label>
+                  <textarea id="proj-desc" class="input" placeholder="Document engagement rules, test window, and contact..."></textarea>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:13px">
+                  <input type="checkbox" id="proj-require-approval" checked>
+                  Enforce explicit human Approval Gate before active probing and scanning (Recommended — FR8)
+                </label>
+                <button type="submit" class="btn btn-primary">Create Authorized Project</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Live Scope Boundary Validator (FR3 / NFR1)</h2>
+                  <p class="card-subtitle">Test whether any target URL, subdomain, or IP passes or is blocked by the active project policy.</p>
+                </div>
+              </div>
+              <form id="scope-test-form">
+                <div class="form-field">
+                  <label for="scope-test-target">Candidate Target URL / Hostname / IP</label>
+                  <input id="scope-test-target" class="input" required value="http://local.egyxos.lab/lab-targets/dvwa">
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+                  <button type="submit" class="btn btn-primary">Validate Scope Policy</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-scope-sample="https://unauthorized-external.org">Test Out-of-Scope Domain</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-scope-sample="http://restricted.local.egyxos.lab">Test Denied Subdomain</button>
+                </div>
+              </form>
+              <div id="scope-test-result" aria-live="polite"></div>
+
+              <hr style="border:none;border-top:1px solid var(--border-subtle);margin:18px 0">
+              <h3 style="margin:0 0 10px;font-size:14px">Add Rule to Active Project</h3>
+              <form id="add-rule-form" style="display:flex;gap:8px;flex-wrap:wrap">
+                <select id="add-rule-type" class="input" style="width:120px" aria-label="Rule type">
+                  <option value="allow">ALLOW</option>
+                  <option value="deny">DENY</option>
+                </select>
+                <input id="add-rule-pattern" class="input" style="flex:1;min-width:180px" required placeholder="e.g., staging.local.egyxos.lab">
+                <button type="submit" class="btn btn-secondary">+ Add Rule</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Configured Projects &amp; Allow/Deny Rule Matrix</h2>
+            </div>
+            <div id="projects-list-container"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 3: NEW ASSESSMENT WIZARD (Core + Expandable Advanced)
+             ============================================================= -->
+        <section id="view-new-scan" class="view-panel" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Configure Scope-Controlled Assessment</h2>
+                <p class="card-subtitle">Core Academic modules run by default; optional Advanced Integrated modules can be expanded below without cluttering the primary workflow.</p>
+              </div>
+            </div>
+            <form id="launch-scan-form">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="scan-project-id">Authorized Project *</label>
+                  <select id="scan-project-id" class="input" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="scan-mode-select">Assessment Workflow Mode (FR4) *</label>
+                  <select id="scan-mode-select" class="input" required>
+                    <option value="passive_recon">Mode 1: Passive Surface Reconnaissance (Immediate — No Active Traffic)</option>
+                    <option value="full_reconnaissance">Mode 2: Scope-Controlled Full Reconnaissance (Passive + Approval-Gated Probing)</option>
+                    <option value="active_vuln" selected>Mode 3: Full Vulnerability Assessment (Discovery + Probing + Signature Checks)</option>
+                    <option value="advanced_assessment">Mode 4: Extended Multi-Module Assessment (Core + Advanced Modules)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="scan-target-input">Authorized Target URL or Domain *</label>
+                  <input id="scan-target-input" class="input" required value="http://local.egyxos.lab/lab-targets/dvwa">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                    <button type="button" class="btn btn-secondary btn-sm" data-target-preset="http://local.egyxos.lab/lab-targets/dvwa">Preset: DVWA Lab</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-target-preset="http://local.egyxos.lab/lab-targets/juice-shop">Preset: OWASP Juice Shop Lab</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-target-preset="http://127.0.0.1:8080">Preset: Docker DVWA (:8080)</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-target-preset="http://127.0.0.1:3000">Preset: Docker Juice Shop (:3000)</button>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="scan-objective-input">Assessment Objective</label>
+                  <input id="scan-objective-input" class="input" value="TM471A authorized reconnaissance and vulnerability assessment">
+                </div>
+              </div>
+
+              <h3 style="margin:14px 0 8px;font-size:14px">Layer 1: Core Academic Pipeline Modules</h3>
+              <div id="core-modules-checklist" class="module-check-grid"></div>
+
+              <details class="advanced-accordion" id="advanced-modules-accordion">
+                <summary>Layer 2: Optional Advanced Integrated Modules (7 Extended Capabilities — Expand to Include)</summary>
+                <p class="card-subtitle" style="margin:8px 0 12px">Optional capabilities integrated from the Egyxos repository. Not required to complete the core academic workflow.</p>
+                <div id="advanced-modules-checklist" class="module-check-grid"></div>
+              </details>
+
+              <div style="margin-top:18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                <button type="submit" class="btn btn-gold" id="launch-scan-submit-btn">▶ Plan &amp; Start Assessment</button>
+                <span style="font-size:12px;color:var(--text-muted)">Passive discovery runs immediately; active stages automatically pause at the Approval Gate.</span>
+              </div>
+            </form>
+          </div>
+
+          <div class="card" id="latest-scan-live-card" hidden>
+            <div class="card-header">
+              <div>
+                <h2 id="live-scan-title">Active Assessment Telemetry</h2>
+                <p class="card-subtitle" id="live-scan-subtitle"></p>
+              </div>
+              <div id="live-scan-actions" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+            </div>
+            <div class="console-box" id="live-scan-console"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 4: RESULTS, FINDINGS & ASSETS VIEWER (FR9–FR12)
+             ============================================================= -->
+        <section id="view-findings" class="view-panel" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Consolidated Findings &amp; Advisory AI Triage Register</h2>
+                <p class="card-subtitle">Click any finding to inspect redacted raw evidence, advisory AI reasoning, and record your human accept/override decision (FR10, FR11).</p>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-bottom:14px">
+              <input id="filter-search" type="search" class="input" placeholder="Search title, check ID, asset, CWE, or endpoint..." aria-label="Search findings">
+              <select id="filter-scan-id" class="input" aria-label="Filter by assessment session">
+                <option value="">All Assessment Sessions</option>
+              </select>
+              <select id="filter-severity" class="input" aria-label="Filter by severity">
+                <option value="">All Severities</option>
+                <option value="Critical">◆ Critical</option>
+                <option value="High">▲ High</option>
+                <option value="Medium">● Medium</option>
+                <option value="Low">▽ Low</option>
+                <option value="Info">○ Info</option>
+              </select>
+              <select id="filter-fp-mode" class="input" aria-label="Filter false positives">
+                <option value="all">Show All (Actionable + Flagged FPs + Inventory)</option>
+                <option value="actionable">Actionable Vulnerabilities &amp; Hardening Only</option>
+                <option value="fp_only">Flagged Likely False Positives Only</option>
+              </select>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Finding &amp; Check ID</th>
+                    <th>Asset / Endpoint</th>
+                    <th>Egyxos Module</th>
+                    <th>Advisory AI Triage</th>
+                    <th>Reviewer Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="findings-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Discovered Asset &amp; Technology Inventory (FR5, FR6, FR12)</h2>
+                <p class="card-subtitle">Normalized host and live HTTP service metadata discovered within authorized scope boundaries.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Scan</th>
+                    <th>Hostname</th>
+                    <th>Service URL</th>
+                    <th>State / HTTP</th>
+                    <th>Page Title</th>
+                    <th>Fingerprinted Technologies</th>
+                  </tr>
+                </thead>
+                <tbody id="assets-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 5: OPERATIONS HISTORY & APPROVAL GATES
+             ============================================================= -->
+        <section id="view-history" class="view-panel" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Assessment Sessions, Approval Gates &amp; Execution Logs</h2>
+                <p class="card-subtitle">Review per-stage execution timings (NFR9), approve or reject paused active scans (FR8), inspect branded telemetry, and export reports.</p>
+              </div>
+            </div>
+            <div id="history-scans-list"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 6: INTEGRATED TOOLS & PLAYBOOKS WORKBENCH (Req 4)
+             ============================================================= -->
+        <section id="view-tools" class="view-panel" hidden>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Integrated Egyxos Module Workbench</h2>
+                  <p class="card-subtitle">Execute any of the 10 native Egyxos modules individually under full scope validation and rate-limit governance.</p>
+                </div>
+              </div>
+              <form id="workbench-form">
+                <div class="form-field">
+                  <label for="wb-module-select">Select Egyxos Module *</label>
+                  <select id="wb-module-select" class="input" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="wb-target-input">Authorized Target *</label>
+                  <input id="wb-target-input" class="input" required value="http://local.egyxos.lab/lab-targets/juice-shop">
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:13px">
+                  <input type="checkbox" id="wb-approve-check" checked>
+                  Confirm operator approval for active probing / scanning module execution
+                </label>
+                <button type="submit" class="btn btn-primary" id="wb-run-btn">▶ Run Module</button>
+              </form>
+              <div id="wb-output-area" style="margin-top:16px"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Advisory Security Playbooks &amp; AI Triage Assistant</h2>
+                  <p class="card-subtitle">8 defensive analysis playbooks with automatic secret redaction and prompt-injection filtering (NFR4).</p>
+                </div>
+              </div>
+              <form id="playbook-form">
+                <div class="form-field">
+                  <label for="pb-select">Select Security Playbook *</label>
+                  <select id="pb-select" class="input" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="pb-context">Observation / Evidence to Analyze (Secrets Auto-Redacted) *</label>
+                  <textarea id="pb-context" class="input" required>GET /lab-targets/dvwa/setup.php -> HTTP 200 | Set-Cookie: PHPSESSID=secretcookie999; path=/ | Exposed Database Setup Wizard without authentication.</textarea>
+                </div>
+                <button type="submit" class="btn btn-gold" id="pb-submit-btn">✦ Generate Redacted Advisory Guidance</button>
+              </form>
+              <div id="pb-output-area" style="margin-top:16px"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Complete Integrated Module Registry (Core Academic + Advanced Layer)</h2>
+            </div>
+            <div id="all-modules-catalog-grid" class="grid-3"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 7: BENCHMARK EVALUATION LAB (TM471A Section 3.6 Table 3)
+             ============================================================= -->
+        <section id="view-evaluation" class="view-panel" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Quantitative Accuracy &amp; Safety Benchmark (DVWA &amp; OWASP Juice Shop)</h2>
+                <p class="card-subtitle">Measures Precision, Recall, F1-Score, False-Positive Rate (Raw vs. AI-Triaged), Stage Latency, Workflow Coverage, and 100% Out-of-Scope Enforcement (Report Section 3.6 Table 3).</p>
+              </div>
+              <button type="button" class="btn btn-gold" id="run-benchmark-btn">▶ Run Full Benchmark Suite</button>
+            </div>
+            <div id="benchmark-results-container">
+              <p class="card-subtitle">Click <strong>Run Full Benchmark Suite</strong> to execute live scope boundary checks and end-to-end assessments against both isolated DVWA and OWASP Juice Shop profiles.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 8: REPORTS CENTER & TAMPER-EVIDENT AUDIT LOG (FR13, FR14)
+             ============================================================= -->
+        <section id="view-reports" class="view-panel" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Assessment Report Generator &amp; Export Center (FR13)</h2>
+                <p class="card-subtitle">Export self-contained Markdown, print-ready HTML, and JSON reports with scope snapshots, separated AI triage, and audit trails.</p>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px">
+              <div class="form-field" style="margin:0;min-width:260px;flex:1">
+                <label for="report-scan-select">Select Assessment Session</label>
+                <select id="report-scan-select" class="input"></select>
+              </div>
+              <button type="button" class="btn btn-primary" data-export-fmt="html">⬇ Export HTML Report</button>
+              <button type="button" class="btn btn-secondary" data-export-fmt="markdown">⬇ Export Markdown (.md)</button>
+              <button type="button" class="btn btn-secondary" data-export-fmt="json">⬇ Export JSON (.json)</button>
+              <button type="button" class="btn btn-gold" id="preview-report-btn">👁 Preview Report Inline</button>
+            </div>
+            <div id="report-inline-preview"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Tamper-Evident SHA-256 Governance Audit Trail (FR14 / NFR2)</h2>
+                <p class="card-subtitle">Every scope update, blocked violation, scan approval, rejection, and human AI override is cryptographically hash-chained.</p>
+              </div>
+              <button type="button" class="btn btn-success btn-sm" id="verify-audit-btn">✓ Verify SHA-256 Chain Integrity</button>
+            </div>
+            <div id="audit-verify-banner" style="margin-bottom:12px"></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Timestamp (UTC)</th>
+                    <th>Actor &amp; Role</th>
+                    <th>Action</th>
+                    <th>Target</th>
+                    <th>Details (Redacted)</th>
+                    <th>SHA-256 Chain Hash</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 9: SETTINGS & SYSTEM DOCTOR (UC10)
+             ============================================================= -->
+        <section id="view-settings" class="view-panel" hidden>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Platform Governance &amp; AI Triage Preferences</h2>
+                  <p class="card-subtitle">Configure rate limiting, request timeouts, AI triage provider preference, and accessibility options.</p>
+                </div>
+              </div>
+              <form id="settings-form">
+                <div class="form-field">
+                  <label for="set-rps">Default Per-Target Request Rate Limit (Req/Sec — NFR3)</label>
+                  <input id="set-rps" type="number" step="0.5" min="0.5" max="100" class="input" value="5.0">
+                </div>
+                <div class="form-field">
+                  <label for="set-timeout">HTTP Probe Timeout (Seconds)</label>
+                  <input id="set-timeout" type="number" step="1" min="2" max="60" class="input" value="10">
+                </div>
+                <div class="form-field">
+                  <label for="set-ai-pref">Advisory AI Triage Provider</label>
+                  <select id="set-ai-pref" class="input">
+                    <option value="auto">Auto (Gemini / Local Ollama -> Deterministic Fallback)</option>
+                    <option value="gemini">Google Gemini API (when GEMINI_API_KEY configured)</option>
+                    <option value="ollama">Local Ollama Model (when OLLAMA_URL configured)</option>
+                    <option value="deterministic">Egyxos Deterministic Advisory Engine v2 (100% Offline)</option>
+                  </select>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:13px">
+                  <input type="checkbox" id="set-high-contrast">
+                  Enable WCAG 2.2 AA High-Contrast Theme
+                </label>
+                <button type="submit" class="btn btn-primary">Save Preferences</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Egyxos System &amp; Safety Doctor</h2>
+                  <p class="card-subtitle">Live operational diagnostics across runtime, database, audit chain, redaction guardrails, and assessment engines.</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="run-doctor-btn">↻ Re-run Diagnostics</button>
+              </div>
+              <div id="doctor-checks-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================
+             VIEW 10: HELP, DOCUMENTATION & SECURITY ACADEMY
+             ============================================================= -->
+        <section id="view-help" class="view-panel" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Quick Demonstration Guide &amp; Requirements Traceability</h2>
+                <p class="card-subtitle">Arab Open University — Faculty of Computer Studies · TM471A Graduation Project</p>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="evidence-block">
+                <strong>1. Scope &amp; Safety Demo (FR1–FR3, FR8, NFR1–NFR2)</strong>
+                <p style="font-size:12px;color:var(--text-secondary)">Open <em>Projects &amp; Scope Rules</em> to test an out-of-scope domain or denied subdomain—100% are blocked and logged in the SHA-256 tamper-evident audit trail. Launch a full scan to demonstrate the mandatory human Approval Gate.</p>
+              </div>
+              <div class="evidence-block">
+                <strong>2. AI Triage &amp; Human Override Demo (FR9–FR11, NFR4)</strong>
+                <p style="font-size:12px;color:var(--text-secondary)">Run the DVWA or OWASP Juice Shop preset, approve the active gate, and inspect <em>Findings &amp; Assets</em>. Notice secrets are redacted (`[REDACTED_COOKIE]`), noisy banners/files are flagged as likely FPs with reasoning, and analysts can override any AI decision.</p>
+              </div>
+              <div class="evidence-block">
+                <strong>3. Quantitative Evaluation &amp; Accessibility (Section 3.6, NFR6)</strong>
+                <p style="font-size:12px;color:var(--text-secondary)">Open <em>Benchmark Evaluation</em> to compute Precision, Recall, F1, and False-Positive Reduction across DVWA &amp; Juice Shop. Use keyboard Tab navigation, `Escape` to close drawers, and the High-Contrast WCAG 2.2 AA toggle.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Authorized Security Assessment Academy (7-Module Curriculum)</h2>
+            </div>
+            <div id="academy-curriculum-list" class="grid-2"></div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       FINDING DETAIL & HUMAN OVERSIGHT DRAWER (FR10, FR11)
+       =================================================================== -->
+  <div class="drawer-backdrop" id="finding-drawer" hidden>
+    <section class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-finding-title">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div>
+          <span class="tag core" id="drawer-check-id">EGX-001</span>
+          <h2 id="drawer-finding-title" style="margin:6px 0 4px;font-size:18px">Finding Details</h2>
+          <p id="drawer-finding-meta" style="margin:0;font-size:12px;color:var(--text-muted)"></p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="close-drawer-btn" aria-label="Close finding inspector">✕ Close</button>
+      </div>
+
+      <div id="drawer-finding-desc" style="font-size:13px;color:var(--text-secondary)"></div>
+
+      <div class="evidence-block">
+        <strong>1. Raw Module Evidence (Sanitized &amp; Secret-Redacted — NFR4)</strong>
+        <pre id="drawer-raw-evidence"></pre>
+        <p id="drawer-repro-steps" style="margin:8px 0 0;font-size:12px;color:var(--text-muted)"></p>
+      </div>
+
+      <div class="evidence-block advisory">
+        <strong>2. Advisory AI Triage Annotation (Non-Authoritative — FR10)</strong>
+        <p id="drawer-ai-meta" style="margin:6px 0;font-size:12px"></p>
+        <p id="drawer-ai-reasoning" style="margin:6px 0;font-size:13px"></p>
+        <p style="margin:8px 0 0;font-size:12px"><strong>Recommended Remediation:</strong> <span id="drawer-ai-remediation"></span></p>
+      </div>
+
+      <form id="human-decision-form" class="evidence-block">
+        <strong>3. Human Analyst Decision &amp; Severity Override (FR11)</strong>
+        <input type="hidden" id="decision-finding-id">
+        <div class="form-grid" style="margin-top:10px">
+          <div class="form-field">
+            <label for="decision-select">Analyst Verdict</label>
+            <select id="decision-select" class="input">
+              <option value="accepted">✓ Accept Advisory AI Triage</option>
+              <option value="overridden">✎ Override Severity / Classification</option>
+              <option value="dismissed_fp">⚑ Dismiss as False Positive</option>
+              <option value="pending_review">◷ Return to Pending Review</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="decision-severity">Final Confirmed Severity</label>
+            <select id="decision-severity" class="input">
+              <option value="Critical">◆ Critical</option>
+              <option value="High">▲ High</option>
+              <option value="Medium">● Medium</option>
+              <option value="Low">▽ Low</option>
+              <option value="Info">○ Info</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="decision-notes">Verification &amp; Override Justification (Logged in Audit Trail)</label>
+          <textarea id="decision-notes" class="input" placeholder="Record manual verification evidence or reason for overriding AI triage..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Save Human Decision</button>
+      </form>
     </section>
-  </main>
-  <script>
-    const $ = (id) => document.getElementById(id);
-    const show = (text, error = false) => { $("message").textContent = text; $("message").className = `rounded-xl border p-4 text-sm ${error ? "border-red-800 bg-red-950 text-red-200" : "border-slate-700 bg-slate-900 text-slate-300"}`; };
-    const api = async (path, options) => { const response = await fetch(path, { headers: {"Content-Type":"application/json"}, ...options }); const body = await response.json(); if (!response.ok) throw new Error(body.detail || body.error || "Request failed"); return body; };
-    async function refresh() { const [scopes, scans, findings, audit] = await Promise.all([api("/api/v1/scopes"), api("/api/v1/scans"), api("/api/v1/findings"), api("/api/v1/audit")]); $("scope-count").textContent = scopes.length; $("scan-count").textContent = scans.length; $("finding-count").textContent = findings.length; $("scan-scope").innerHTML = scopes.map(s => `<option value="${s.id}">${s.name}</option>`).join("") || "<option value=''>Create a scope first</option>"; $("scans").innerHTML = scans.map(s => `<article class="rounded-xl border border-slate-800 bg-slate-950 p-4"><div class="flex flex-wrap justify-between gap-2"><strong>#${s.id} · ${s.target}</strong><span class="text-xs text-amber-300">${s.status}</span></div><p class="mt-1 text-xs text-slate-500">${s.scan_mode} · ${s.selected_tools.join(", ")}</p>${s.approval_status === "PENDING_APPROVAL" ? `<div class="mt-3 flex gap-2"><button onclick="decide(${s.id},true)" class="rounded bg-emerald-600 px-3 py-1 text-xs">Approve Active Scan</button><button onclick="decide(${s.id},false)" class="rounded bg-red-800 px-3 py-1 text-xs">Reject</button></div>` : ""}<div class="mt-3 flex gap-2 text-xs"><a class="text-blue-300" href="/api/v1/reports/${s.id}?format=markdown">Markdown</a><a class="text-blue-300" href="/api/v1/reports/${s.id}?format=html">HTML</a><a class="text-blue-300" href="/api/v1/reports/${s.id}?format=json">JSON</a></div></article>`).join("") || "<p class='text-sm text-slate-500'>No assessments yet.</p>"; $("findings").innerHTML = findings.map(f => `<article class="rounded-xl border border-slate-800 bg-slate-950 p-4"><div class="flex flex-wrap justify-between gap-2"><strong>${f.title}</strong><span class="text-xs text-blue-300">${f.ai_severity} · ${f.ai_classification}</span></div><p class="mt-1 text-xs text-slate-400">${f.asset} · ${f.source_tool}</p><p class="mt-2 text-xs text-slate-500">${f.is_likely_false_positive ? "Likely false positive: " : ""}${f.ai_remediation}</p></article>`).join("") || "<p class='text-sm text-slate-500'>No normalized findings yet.</p>"; $("audit").innerHTML = audit.slice(0,12).map(e => `<div><span class="text-slate-200">${e.action}</span> · ${e.target || "system"} <span class="text-xs">${new Date(e.timestamp).toLocaleString()}</span></div>`).join("") || "No audit activity yet."; }
-    async function decide(id, approved) { try { await api(`/api/v1/scans/${id}/approval`, {method:"POST", body:JSON.stringify({approved})}); show(approved ? "Scan approved and pipeline executed." : "Scan rejected and blocked."); await refresh(); } catch (e) { show(e.message, true); } }
-    $("scope-form").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/v1/scopes", {method:"POST", body:JSON.stringify({name:$("scope-name").value, allowed_targets:$("scope-targets").value.split(",").map(v=>v.trim()).filter(Boolean)})}); show("Authorized scope saved."); await refresh(); } catch (e) { show(e.message, true); } });
-    $("scan-form").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/v1/scans", {method:"POST", body:JSON.stringify({scope_id:Number($("scan-scope").value), target:$("scan-target").value, scan_mode:$("scan-mode").value, selected_tools:[...document.querySelectorAll("input[name=tool]:checked")].map(i=>i.value)})}); show("Assessment planned. Active tools will pause at the approval gate."); await refresh(); } catch (e) { show(e.message, true); } });
-    $("refresh").addEventListener("click", refresh); refresh().catch(e => show(e.message, true));
-  </script>
+  </div>
+
+  <!-- Toast Notification Region -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
 </body>
 </html>

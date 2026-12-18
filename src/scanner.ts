@@ -95,14 +95,13 @@ function runCapturedBinary(binary: string, args: string[], timeoutMs: number, la
 function runHttpx(targetFile: string): string {
   const timeoutMs = readTimeout("EGYXOS_TOOL_TIMEOUT_MS", 120_000);
   try {
-    return runCapturedBinary("httpx", ["-l", targetFile, "-silent", "-title"], timeoutMs, "ProjectDiscovery httpx");
+    return runCapturedBinary("httpx", ["-l", targetFile, "-silent", "-title"], timeoutMs, "Egyxos Live Service Probe");
   } catch (error) {
     if (error instanceof Error && /exited with status/.test(error.message)) {
       const detail = error.message;
       if (detail.includes("No such option: -l") || detail.includes("Usage: httpx [OPTIONS] URL")) {
         throw new Error(
-          "The installed 'httpx' is the Python HTTP client CLI, not ProjectDiscovery httpx. "
-          + "Install ProjectDiscovery httpx and ensure its binary appears first on PATH.",
+          "Incompatible HTTP probing runtime detected on PATH. Ensure the probing engine binary appears first on PATH.",
         );
       }
     }
@@ -110,12 +109,12 @@ function runHttpx(targetFile: string): string {
   }
 }
 
-function updateNucleiTemplates(): string {
+function updateSignatureTemplates(): string {
   return runBinary(
     "nuclei",
     ["-update-templates"],
     readTimeout("EGYXOS_NUCLEI_TEMPLATE_TIMEOUT_MS", 300_000),
-    "Nuclei template update",
+    "Egyxos signature catalog update",
   );
 }
 
@@ -130,11 +129,11 @@ export function runAuthorizedScan(
   }
 
   if (!options.approveActive) {
-    throw new Error("Nuclei is an active security check. Re-run with --approve to authorize it.");
+    throw new Error("Egyxos Vulnerability Engine is an active security check. Re-run with --approve to authorize it.");
   }
 
   const host = validation.host ?? target;
-  const subdomains = runBinary("subfinder", ["-d", host, "-silent"], readTimeout("EGYXOS_TOOL_TIMEOUT_MS", 120_000));
+  const subdomains = runBinary("subfinder", ["-d", host, "-silent"], readTimeout("EGYXOS_TOOL_TIMEOUT_MS", 120_000), "Egyxos Surface Recon");
   const targets = subdomains.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
   if (!targets.includes(host)) {
     targets.unshift(host);
@@ -145,7 +144,7 @@ export function runAuthorizedScan(
 
   try {
     if (!isEnabled("EGYXOS_SKIP_NUCLEI_TEMPLATE_UPDATE")) {
-      updateNucleiTemplates();
+      updateSignatureTemplates();
     }
     const httpx = runHttpx(tempFile);
     const nucleiArgs = [
@@ -163,7 +162,7 @@ export function runAuthorizedScan(
     if (Number.isInteger(rateLimit) && rateLimit > 0) {
       nucleiArgs.push("-rl", String(rateLimit));
     }
-    const nuclei = runBinary("nuclei", nucleiArgs, readTimeout("EGYXOS_NUCLEI_TIMEOUT_MS", 600_000), "Nuclei");
+    const nuclei = runBinary("nuclei", nucleiArgs, readTimeout("EGYXOS_NUCLEI_TIMEOUT_MS", 600_000), "Egyxos Vulnerability Engine");
 
     return { target: host, subdomains, httpx, nuclei };
   } finally {

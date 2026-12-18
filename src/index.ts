@@ -18,11 +18,35 @@ import { renderSecurityCurriculum } from "./training.js";
 import { runAuthorizedScan } from "./scanner.js";
 import { GeminiProvider } from "./ai.js";
 
-function printHeader(): void {
-  console.log("╔══════════════════════════════════════════════╗");
-  console.log("║   Egyxos Advanced Web Security Scanner     ║");
-  console.log("║       AI Security Assessment Platform      ║");
-  console.log("╚══════════════════════════════════════════════╝");
+import { fileURLToPath } from "node:url";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function getRuntimeVersion(): string {
+  try {
+    const pkgRaw = fs.readFileSync(path.join(repoRoot, "package.json"), "utf8");
+    const pkg = JSON.parse(pkgRaw) as { version?: string };
+    return pkg.version ?? "2.0.0";
+  } catch {
+    return "2.0.0";
+  }
+}
+
+function loadExactBrandLogo(): string {
+  const raw = fs.readFileSync(path.join(repoRoot, "assets", "brand_header.txt"), "utf8");
+  return raw.includes("\r\n") ? raw.replace(/\r\n/g, "\n") : raw;
+}
+
+export function printHeader(mode: "rich" | "plain" | "json" = "rich"): void {
+  if (mode === "json") {
+    return;
+  }
+  const logo = loadExactBrandLogo();
+  const versionLine = `\u25b8 EGYXOS ADVANCED WEB SECURITY SCANNER  v${getRuntimeVersion()}`;
+  const out = mode === "plain" || process.env.NO_COLOR
+    ? `${logo}\n\n${versionLine}\n`
+    : `\x1b[36m${logo}\x1b[0m\n\n\x1b[1;33m${versionLine}\x1b[0m\n`;
+  stdout.write(Buffer.from(out, "utf8"));
 }
 
 function printHelp(): void {
@@ -211,7 +235,8 @@ async function handleAIScan(skill: string | undefined, args: string[]): Promise<
   }
 
   try {
-    console.log("Running authorized scan. Passive discovery and approved Nuclei checks only.");
+    printHeader(args.includes("--plain") ? "plain" : "rich");
+    console.log("Running authorized scan. Passive surface discovery and approved Egyxos vulnerability checks only.");
     const output = runAuthorizedScan(target, { approveActive: approved });
     const prompt = buildSkillPrompt(
       skill,
@@ -223,9 +248,9 @@ async function handleAIScan(skill: string | undefined, args: string[]): Promise<
         "Do not refuse solely because the target is a public or real-world domain. Instead, state when the supplied evidence is insufficient.",
         "Identify only evidence-backed vulnerabilities and label unconfirmed observations as potential.",
         "Do not invent endpoints, requests, responses, impact, or successful exploitation.",
-        `Subfinder output:\n${output.subdomains.slice(0, 20_000)}`,
-        `HTTPX output:\n${output.httpx.slice(0, 20_000)}`,
-        `Nuclei JSONL output:\n${output.nuclei.slice(0, 50_000)}`,
+        `Egyxos Surface Recon output:\n${output.subdomains.slice(0, 20_000)}`,
+        `Egyxos Live Service Probe output:\n${output.httpx.slice(0, 20_000)}`,
+        `Egyxos Vulnerability Engine JSONL output:\n${output.nuclei.slice(0, 50_000)}`,
         "Produce a concise report with summary, findings, confidence, evidence, impact, remediation, and an explicit no-findings statement when appropriate.",
       ].join("\n\n"),
     );

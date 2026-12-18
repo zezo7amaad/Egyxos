@@ -1,7 +1,11 @@
 {
-  "name": "@egyxos/redteam",
-  "version": "0.1.0",
-  "description": "Egyxos Advanced Web Security Scanner — AI-Assisted Security Assessment Platform",
+  "name": "egyxos",
+  "version": "2.0.0",
+  "description": "Egyxos — AI-Assisted Web Reconnaissance and Vulnerability Assessment Platform",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zezo7amaad/Egyxos.git"
+  },
   "type": "module",
   "bin": {
     "egyxos-redteam": "dist/index.js"
