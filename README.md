@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/egyxos_pyramid_sword_transparent.png" alt="Egyxos Emblem" width="280">
+  <img src="assets/egyxos_pyramid_sword_transparent.png" alt="Egyxos Emblem" width="300">
 </p>
 
 <h1 align="center">EGYXOS</h1>
