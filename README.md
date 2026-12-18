@@ -2,7 +2,7 @@
   <img src="assets/egyxos_pyramid_sword_transparent.png" alt="Egyxos Emblem" width="280">
 </p>
 
-<h1 align="center">Egyxos</h1>
+<h1 align="center">EGYXOS</h1>
 <p align="center">
   <strong>AI-Assisted Web Reconnaissance and Vulnerability Assessment Platform</strong><br>
   Scope-Governed Orchestration · Redacted Advisory AI Triage · Quantitative DVWA &amp; OWASP Juice Shop Evaluation
