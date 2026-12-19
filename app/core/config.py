@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     ollama_url: str | None = None
     ollama_model: str = "llama3.2"
+    shodan_api_key: str | None = None
     lab_mode: bool = True
     demo_mode: bool = True
     default_rate_limit_rps: float = 5.0

@@ -28,6 +28,7 @@ from app.services.diagnostics import run_platform_diagnostics
 from app.services.evaluator import run_benchmark_evaluation
 from app.services.orchestrator import (
     RateLimitedHTTPTransport,
+    configure_provider_key,
     deduplicate_findings,
     resolve_target_url,
     run_passive_discovery,
@@ -346,6 +347,15 @@ def main(argv: list[str] | None = None) -> int:
         sp = sub.add_parser(sub_name, help=help_txt)
         sp.add_argument("-o", "--output", choices=["rich", "plain", "json"], default=None, dest="sub_output")
 
+    key_p = sub.add_parser(
+        "set-key",
+        aliases=["key"],
+        help="Store an API provider key locally (.env & provider-config.yaml) for enhanced recon",
+    )
+    key_p.add_argument("provider", choices=["shodan"], help="Provider name (shodan)")
+    key_p.add_argument("api_key", help="API key value (stored locally, never committed)")
+    key_p.add_argument("-o", "--output", choices=["rich", "plain", "json"], default=None, dest="sub_output")
+
     args = parser.parse_args(argv)
     raw_mode = getattr(args, "sub_output", None) or args.output
     out_mode = _resolve_output_mode(raw_mode)
@@ -354,6 +364,26 @@ def main(argv: list[str] | None = None) -> int:
         if out_mode != OutputMode.json:
             write_brand_header(mode=out_mode, once_per_session=True)
         uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
+        return 0
+
+    if args.command in {"set-key", "key"}:
+        try:
+            res = configure_provider_key(args.provider, args.api_key)
+        except ValueError as exc:
+            if out_mode == OutputMode.json:
+                _write_utf8(json.dumps({"scanner": build_scanner_metadata(), "status": "ERROR", "error": str(exc)}, indent=2))
+            else:
+                _write_utf8(style_text(f"Error: {exc}", "\x1b[31m", out_mode))
+            return 1
+        if out_mode == OutputMode.json:
+            _write_utf8(json.dumps({"scanner": build_scanner_metadata(), "status": "CONFIGURED", **res}, indent=2))
+        else:
+            write_brand_header(mode=out_mode, once_per_session=True)
+            _write_utf8("")
+            mark = style_text("✓", "\x1b[32m", out_mode)
+            _write_utf8(f"  [{mark}] Configured {res['provider']} API key ({res['masked_key']})")
+            _write_utf8(f"      ↳ Local env : {res['env_path']}")
+            _write_utf8(f"      ↳ Subfinder : {res['subfinder_config_path']}")
         return 0
 
     if args.command in standalone_commands:

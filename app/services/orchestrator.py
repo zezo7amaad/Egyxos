@@ -1,16 +1,19 @@
 import hashlib
 import json
+import os
 import re
 import shutil
 import socket
 import ssl
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -331,6 +334,160 @@ def _fetch_rapiddns_subdomains(base_domain: str, timeout: float = 6.5) -> set[st
     return found
 
 
+def _default_subfinder_config_path() -> Path:
+    return Path.home() / ".config" / "subfinder" / "provider-config.yaml"
+
+
+def _mask_api_key(key: str) -> str:
+    if len(key) <= 8:
+        return "*" * len(key)
+    return f"{key[:4]}...{key[-4:]}"
+
+
+def _extract_yaml_provider_key(yaml_text: str, provider: str) -> str | None:
+    in_section = False
+    target_hdr = f"{provider.lower()}:"
+    for line in yaml_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not line[0].isspace():
+            in_section = stripped.lower() == target_hdr
+            continue
+        if in_section and stripped.startswith("-"):
+            val = stripped[1:].strip().strip("\"'")
+            if val:
+                return val
+    return None
+
+
+def _upsert_yaml_provider_block(existing_text: str, provider: str, api_key: str) -> str:
+    kept: list[str] = []
+    skipping = False
+    target_hdr = f"{provider.lower()}:"
+    for line in existing_text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and not line[0].isspace():
+            if stripped.lower() == target_hdr:
+                skipping = True
+                continue
+            skipping = False
+        if not skipping:
+            kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    if kept:
+        kept.append("")
+    kept.extend([f"{provider.lower()}:", f"  - {api_key}"])
+    return "\n".join(kept) + "\n"
+
+
+def _upsert_env_var(existing_text: str, env_key: str, env_val: str) -> str:
+    lines: list[str] = []
+    replaced = False
+    prefix = f"{env_key}="
+    for line in existing_text.splitlines():
+        if line.strip().startswith(prefix):
+            lines.append(f"{env_key}={env_val}")
+            replaced = True
+        else:
+            lines.append(line)
+    if not replaced:
+        lines.append(f"{env_key}={env_val}")
+    return "\n".join(lines) + "\n"
+
+
+def configure_provider_key(
+    provider: str,
+    api_key: str,
+    *,
+    env_path: Path | None = None,
+    subfinder_config_path: Path | None = None,
+) -> dict[str, Any]:
+    """Safely store an API provider key in local .env and subfinder provider-config.yaml."""
+    prov = (provider or "").strip().lower()
+    if prov != "shodan":
+        raise ValueError(f"Unsupported provider '{provider}'. Supported providers: shodan")
+    clean_key = (api_key or "").strip()
+    if not clean_key or "\n" in clean_key or "\r" in clean_key:
+        raise ValueError("API key must be a non-empty single-line string.")
+
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    resolved_env = env_path or (repo_root / ".env")
+    resolved_yaml = subfinder_config_path or _default_subfinder_config_path()
+
+    existing_env = resolved_env.read_text(encoding="utf-8") if resolved_env.exists() else ""
+    resolved_env.parent.mkdir(parents=True, exist_ok=True)
+    resolved_env.write_text(_upsert_env_var(existing_env, "SHODAN_API_KEY", clean_key), encoding="utf-8")
+
+    existing_yaml = resolved_yaml.read_text(encoding="utf-8") if resolved_yaml.exists() else ""
+    resolved_yaml.parent.mkdir(parents=True, exist_ok=True)
+    resolved_yaml.write_text(_upsert_yaml_provider_block(existing_yaml, "shodan", clean_key), encoding="utf-8")
+
+    if os.name != "nt":
+        for p in (resolved_env, resolved_yaml):
+            try:
+                os.chmod(p, 0o600)
+            except OSError:
+                pass
+
+    os.environ["SHODAN_API_KEY"] = clean_key
+    get_settings.cache_clear()
+    return {
+        "provider": "shodan",
+        "masked_key": _mask_api_key(clean_key),
+        "env_path": str(resolved_env),
+        "subfinder_config_path": str(resolved_yaml),
+    }
+
+
+def _resolve_shodan_api_key(subfinder_config_path: Path | None = None) -> str | None:
+    env_val = (os.environ.get("SHODAN_API_KEY") or "").strip()
+    if env_val:
+        return env_val
+    settings_val = (get_settings().shodan_api_key or "").strip()
+    if settings_val:
+        return settings_val
+    cfg = subfinder_config_path or _default_subfinder_config_path()
+    if cfg.exists():
+        try:
+            return _extract_yaml_provider_key(cfg.read_text(encoding="utf-8"), "shodan")
+        except OSError:
+            return None
+    return None
+
+
+def _fetch_shodan_subdomains(
+    base_domain: str,
+    api_key: str | None = None,
+    timeout: float = 7.0,
+) -> set[str]:
+    key = (api_key or _resolve_shodan_api_key() or "").strip()
+    if not key:
+        return set()
+    found: set[str] = set()
+    try:
+        with httpx.Client(timeout=timeout, headers=_PASSIVE_HTTP_HEADERS, follow_redirects=True) as client:
+            resp = client.get(f"https://api.shodan.io/dns/domain/{base_domain}", params={"key": key})
+            if resp.status_code == 200:
+                payload = resp.json()
+                for sub in payload.get("subdomains") or []:
+                    label = str(sub).strip().lstrip(".")
+                    cand_raw = f"{label}.{base_domain}" if label else base_domain
+                    cand = _normalize_subdomain_candidate(cand_raw, base_domain)
+                    if cand:
+                        found.add(cand)
+                for rec in payload.get("data") or []:
+                    sub = str((rec or {}).get("subdomain") or "").strip().lstrip(".")
+                    cand_raw = f"{sub}.{base_domain}" if sub else base_domain
+                    cand = _normalize_subdomain_candidate(cand_raw, base_domain)
+                    if cand:
+                        found.add(cand)
+    except Exception:
+        pass
+    return found
+
+
 def _fetch_dns_common_subdomains(base_domain: str) -> set[str]:
     found: set[str] = set()
     wildcard_ips: set[str] = set()
@@ -363,7 +520,29 @@ def _enumerate_public_subdomains(host: str) -> list[str]:
     discovered: set[str] = {host, base_domain}
 
     def _optional_local_passive() -> set[str]:
-        out = _run_optional_binary("subfinder", ["-silent", "-d", base_domain], timeout=10)
+        args = ["-silent", "-d", base_domain]
+        tmp_cfg: Path | None = None
+        try:
+            shodan_key = _resolve_shodan_api_key()
+            default_cfg = _default_subfinder_config_path()
+            if shodan_key and not default_cfg.exists():
+                fd, raw_tmp = tempfile.mkstemp(prefix="egx-pc-", suffix=".yaml")
+                tmp_cfg = Path(raw_tmp)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(f"shodan:\n  - {shodan_key}\n")
+                if os.name != "nt":
+                    try:
+                        os.chmod(tmp_cfg, 0o600)
+                    except OSError:
+                        pass
+                args.extend(["-pc", str(tmp_cfg)])
+            out = _run_optional_binary("subfinder", args, timeout=10)
+        finally:
+            if tmp_cfg is not None:
+                try:
+                    tmp_cfg.unlink(missing_ok=True)
+                except OSError:
+                    pass
         items: set[str] = set()
         for line in out.splitlines():
             cand = _normalize_subdomain_candidate(line, base_domain)
@@ -372,6 +551,7 @@ def _enumerate_public_subdomains(host: str) -> list[str]:
         return items
 
     fetchers = (
+        lambda: _fetch_shodan_subdomains(base_domain),
         lambda: _fetch_certspotter_subdomains(base_domain),
         lambda: _fetch_crtsh_subdomains(base_domain),
         lambda: _fetch_hackertarget_subdomains(base_domain),

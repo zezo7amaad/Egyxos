@@ -523,6 +523,61 @@ def test_multi_source_passive_subdomain_enumeration_and_wildcard_filtering(monke
     assert any("93.184.216.34" in f["raw_evidence"] for f in res["findings"])
 
 
+def test_shodan_provider_config_and_subdomain_enrichment(tmp_path, capsys, monkeypatch) -> None:
+    """Verify Shodan provider-config.yaml/.env sync, masked CLI output, and Shodan DNS response parsing."""
+    import json as _json
+    import httpx
+    import app.services.orchestrator as orch
+    from app.cli import main as cli_main
+
+    env_file = tmp_path / ".env"
+    yaml_file = tmp_path / "provider-config.yaml"
+    yaml_file.write_text("censys:\n  - existing_id:existing_secret\n", encoding="utf-8")
+
+    monkeypatch.delenv("SHODAN_API_KEY", raising=False)
+    synthetic_key = "SYNTHETIC_TEST_KEY_123456"
+    meta = orch.configure_provider_key("shodan", synthetic_key, env_path=env_file, subfinder_config_path=yaml_file)
+    assert meta["masked_key"] == "SYNT...3456"
+    assert f"SHODAN_API_KEY={synthetic_key}" in env_file.read_text(encoding="utf-8")
+    yaml_text = yaml_file.read_text(encoding="utf-8")
+    assert "censys:\n  - existing_id:existing_secret" in yaml_text
+    assert f"shodan:\n  - {synthetic_key}" in yaml_text
+    assert orch._resolve_shodan_api_key(subfinder_config_path=yaml_file) == synthetic_key
+
+    # Mock Shodan DNS API response
+    class _FakeResp:
+        status_code = 200
+        def json(self):
+            return {"subdomains": ["api", "vpn"], "data": [{"subdomain": "portal"}]}
+
+    class _FakeClient:
+        def __init__(self, *a, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, url, params=None):
+            assert params == {"key": synthetic_key}
+            return _FakeResp()
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    shodan_subs = orch._fetch_shodan_subdomains("example.org", api_key=synthetic_key)
+    assert shodan_subs == {"api.example.org", "vpn.example.org", "portal.example.org"}
+
+    # CLI set-key masks secret in JSON and plain output
+    monkeypatch.setattr(
+        "app.cli.configure_provider_key",
+        lambda p, k: {
+            "provider": p,
+            "masked_key": "SYNT...3456",
+            "env_path": str(env_file),
+            "subfinder_config_path": str(yaml_file),
+        },
+    )
+    assert cli_main(["set-key", "shodan", synthetic_key, "-o", "json"]) == 0
+    out_json = _json.loads(capsys.readouterr().out)
+    assert out_json["status"] == "CONFIGURED"
+    assert synthetic_key not in _json.dumps(out_json)
+
+
 def test_dashboard_ui_assets_and_overview_routes() -> None:
     """Verify new floating-sidebar dashboard UI, static assets, /console, and /api/overview ranges."""
     home = client.get("/")

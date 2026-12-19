@@ -178,6 +178,9 @@ egx sub example.com -a
 egx vuln https://app.example.com -a
 egx http https://app.example.com -a
 egx port app.example.com -a
+
+# Optional: configure a Shodan API key locally (.env + subfinder provider-config.yaml) for deeper subdomain recon
+egx set-key shodan <YOUR_SHODAN_API_KEY>
 ```
 
 #### Configure Local AI (Ollama) or Gemini API on Linux *(Optional)*
@@ -257,6 +260,7 @@ Both `egx` (or `./egx` in the repo root) and `egyxos` invoke the same CLI. All s
 | `egx modules [-o rich\|plain\|json]` | — | List all Core Academic and Advanced Integrated assessment engines |
 | `egx playbooks [-o rich\|plain\|json]` | — | List all 8 defensive security triage playbooks |
 | `egx benchmark [-o rich\|plain\|json]` | — | Run Precision, Recall, FPR, and Scope Enforcement benchmarks on DVWA & Juice Shop |
+| `egx set-key shodan <KEY>` | `key` | Save a Shodan API key locally (`.env` & `~/.config/subfinder/provider-config.yaml`) |
 
 ---
 
@@ -303,6 +307,7 @@ All settings can be configured via environment variables or a `.env` file in the
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Google Gemini model identifier |
 | `OLLAMA_URL` | *unset* | Optional local Ollama server URL (e.g., `http://127.0.0.1:11434`) |
 | `OLLAMA_MODEL` | `llama3.2` | Local Ollama model name |
+| `SHODAN_API_KEY` | *unset* | Optional Shodan API key for passive DNS subdomain enumeration |
 | `REPORTS_DIR` | `reports` | Output directory for exported `.md`, `.html`, and `.json` reports |
 
 ---
