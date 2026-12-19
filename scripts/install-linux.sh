@@ -77,5 +77,15 @@ fi
 say "Running platform health verification"
 "${VENV_DIR}/bin/python" -m app.cli doctor --output plain
 
+MISSING_TOOLS=()
+command -v nmap >/dev/null 2>&1 || MISSING_TOOLS+=("nmap")
+(command -v httpx-toolkit >/dev/null 2>&1 || [[ -x "${HOME}/go/bin/httpx" ]]) || MISSING_TOOLS+=("httpx-toolkit")
+command -v nuclei >/dev/null 2>&1 || MISSING_TOOLS+=("nuclei")
+command -v subfinder >/dev/null 2>&1 || MISSING_TOOLS+=("subfinder")
+if [[ "${#MISSING_TOOLS[@]}" -gt 0 ]]; then
+  warn "Optional system scanner accelerators not yet installed (${MISSING_TOOLS[*]}). Native Python engines work out of the box; on Kali/Parrot/Debian you can optionally install accelerators via:"
+  printf '  sudo apt update && sudo apt install -y %s\n' "${MISSING_TOOLS[*]}"
+fi
+
 say "Installation complete! Start the web console with:"
 printf '  %s serve --host 127.0.0.1 --port 8000\n' "${WRAPPER_PATH}"

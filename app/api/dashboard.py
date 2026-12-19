@@ -290,6 +290,7 @@ async def _run_scan_job(scan_id: int, operator: str) -> None:
         emit("log", f"[EGYXOS::SCOPE-GATE] Authorization {project.authorisation_ref} · allow={project.allowed_targets} deny={project.denied_targets}")
 
         asset_lookup: dict[str, int] = {}
+        chained_hosts: list[str] = []
         timings: list[dict[str, Any]] = []
         logs: list[str] = []
         transport = RateLimitedHTTPTransport(rate_limit_rps=scan.rate_limit_rps)
@@ -322,6 +323,10 @@ async def _run_scan_job(scan_id: int, operator: str) -> None:
                     scan.discovered_candidates = res["candidates"]
                     scan.approved_hosts = res["approved_hosts"]
                     scan.blocked_hosts = res["blocked_hosts"]
+                    chained_hosts = [
+                        a["hostname"] for a in (res.get("assets") or [])
+                        if a.get("in_scope") and a.get("ip_address")
+                    ]
                     for bh in res["blocked_hosts"]:
                         record_audit_event(db, "DISCOVERED_HOST_BLOCKED_BY_SCOPE", bh, f"scan_id={scan_id}", "scope-engine", "system", project.id)
                     for a in res["assets"]:
@@ -330,7 +335,9 @@ async def _run_scan_job(scan_id: int, operator: str) -> None:
                         db.flush()
                         asset_lookup[rec.hostname] = rec.id
                 else:
-                    res = await loop.run_in_executor(None, run_single_module, mod, target_url, transport)
+                    res = await loop.run_in_executor(
+                        None, run_single_module, mod, target_url, transport, chained_hosts
+                    )
                     for upd in res.get("assets", []):
                         existing = db.scalars(
                             select(DiscoveredAsset).where(

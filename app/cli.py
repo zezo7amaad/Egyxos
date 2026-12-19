@@ -65,16 +65,18 @@ def _extract_module_details(mod_id: str, res: dict[str, Any]) -> list[str]:
         if blocked:
             details.append(f"Scope-blocked out-of-scope candidate(s): {', '.join(blocked)}")
     elif mod_id == "egyxos-http-probe":
-        for asset in res.get("assets") or []:
+        for asset in (res.get("assets") or [])[:8]:
+            host_lbl = asset.get("hostname") or ""
             techs = ", ".join(asset.get("technologies") or [])
             status_code = asset.get("http_status")
             if status_code is not None:
-                details.append(f"HTTP {status_code} | Technologies: {techs or 'HTTP Web Service'}")
+                prefix = f"{host_lbl}: " if len(res.get("assets") or []) > 1 and host_lbl else ""
+                details.append(f"{prefix}HTTP {status_code} | Technologies: {techs or 'HTTP Web Service'}")
     elif mod_id in {"egyxos-web-crawler", "egyxos-header-auditor"}:
         for item in res.get("findings") or []:
             if item.get("title"):
                 details.append(str(item["title"]))
-    elif mod_id in {"egyxos-dns-inspector", "egyxos-port-inspector"}:
+    elif mod_id in {"egyxos-dns-inspector", "egyxos-port-inspector", "egyxos-tls-inspector"}:
         for item in res.get("findings") or []:
             if item.get("raw_evidence"):
                 details.append(str(item["raw_evidence"]))
@@ -146,6 +148,7 @@ def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int
     started_at = time.perf_counter()
     all_raw_findings: list[dict[str, Any]] = []
     module_timings: list[dict[str, Any]] = []
+    chained_hosts: list[str] = []
     transport = RateLimitedHTTPTransport(rate_limit_rps=args.rate_limit)
 
     try:
@@ -153,8 +156,12 @@ def _run_interactive_scan(args: argparse.Namespace, out_mode: OutputMode) -> int
         for idx, mod in enumerate(modules, start=1):
             if mod == "egyxos-recon-passive":
                 res = run_passive_discovery(resolved_target, allowed, [])
+                chained_hosts = [
+                    a["hostname"] for a in (res.get("assets") or [])
+                    if a.get("in_scope") and a.get("ip_address")
+                ]
             else:
-                res = run_single_module(mod, resolved_target, transport)
+                res = run_single_module(mod, resolved_target, transport, discovered_hosts=chained_hosts)
 
             all_raw_findings.extend(res.get("findings") or [])
             timing = res.get("timing") or {
@@ -307,9 +314,15 @@ def main(argv: list[str] | None = None) -> int:
     _standalone_presets: tuple[tuple[str, list[str], str, str], ...] = (
         (
             "sub",
-            ["s", "subdomains", "recon"],
+            ["s", "subdomains"],
             "egyxos-recon-passive,egyxos-dns-inspector",
             "Passive subdomain enumeration and DNS ownership checks",
+        ),
+        (
+            "recon",
+            ["r", "full-recon"],
+            "egyxos-recon-passive,egyxos-dns-inspector,egyxos-http-probe,egyxos-port-inspector,egyxos-tls-inspector,egyxos-header-auditor,egyxos-web-crawler",
+            "Complete multi-stage reconnaissance pipeline (subdomains, DNS, live HTTP, ports, TLS, headers, crawl)",
         ),
         (
             "vuln",
@@ -327,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
             "port",
             ["p", "ports", "port-scan"],
             "egyxos-port-inspector",
-            "TCP service port inspection (80, 443, 3000, 8000, 8080, 8443)",
+            "TCP service port inspection across 25 standard web and infrastructure ports",
         ),
     )
     standalone_commands: set[str] = {"scan", "all"}

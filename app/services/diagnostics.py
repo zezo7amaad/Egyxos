@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.governance import redact_sensitive_text, sanitize_for_ai_prompt, verify_audit_chain
 from app.services.catalog import get_module_catalog
+from app.services.orchestrator import detect_integrated_accelerators
 
 
 def run_platform_diagnostics(db: Session) -> dict[str, Any]:
@@ -129,6 +130,23 @@ def run_platform_diagnostics(db: Session) -> dict[str, Any]:
                 if settings.lab_mode
                 else "Disabled (LAB_MODE=false)"
             ),
+        }
+    )
+
+    # 9. Scanner Acceleration & OSINT Feed Readiness
+    accel = detect_integrated_accelerators()
+    accel_labels = [
+        f"Surface Recon ({'Accelerated' if accel['subfinder'] else 'Native'}{'+Shodan' if accel['shodan_api'] else ''})",
+        f"HTTP Probe ({'Accelerated' if accel['httpx'] else 'Native'})",
+        f"Vuln Engine ({'Accelerated' if accel['nuclei'] else 'Native'})",
+        f"Port Mapper ({'Accelerated' if accel['nmap'] else 'Native'})",
+    ]
+    checks.append(
+        {
+            "name": "Scanner Acceleration & OSINT Readiness",
+            "category": "Orchestration",
+            "ok": True,
+            "details": " | ".join(accel_labels),
         }
     )
 

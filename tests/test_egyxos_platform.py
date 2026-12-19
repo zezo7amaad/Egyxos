@@ -578,6 +578,95 @@ def test_shodan_provider_config_and_subdomain_enrichment(tmp_path, capsys, monke
     assert synthetic_key not in _json.dumps(out_json)
 
 
+def test_external_binary_adapters_httpx_nuclei_nmap_and_venv_collision_guard(tmp_path, monkeypatch) -> None:
+    """Verify httpx/nuclei/nmap parsers, sensitive port alerts, and .venv python-httpx collision protection."""
+    import sys
+    from pathlib import Path
+    import app.services.orchestrator as orch
+
+    # 1. Verify Python script wrapper detection ignores .venv/bin/httpx and #!/usr/bin/python wrappers
+    fake_py_httpx = tmp_path / "httpx"
+    fake_py_httpx.write_bytes(b"#!/usr/bin/env python3\nimport httpx\n")
+    assert orch._is_python_script_wrapper(str(fake_py_httpx)) is True
+
+    resolved_httpx = orch._resolve_external_tool("httpx")
+    venv_dir = Path(sys.executable).resolve().parent
+    if resolved_httpx is not None:
+        assert Path(resolved_httpx).resolve().parent != venv_dir
+
+    # 2. Verify Go httpx JSONL normalization
+    httpx_jsonl = (
+        '{"url":"https://app.example.org","status_code":200,"title":"Portal","webserver":"nginx","tech":["React","Cloudflare"]}\n'
+        '{"url":"https://api.example.org","status-code":401,"title":"API Gateway","tech":["FastAPI"]}\n'
+    )
+    assets, probe_findings = orch._parse_httpx_jsonl(httpx_jsonl, "egyxos-http-probe")
+    assert len(assets) == 2
+    assert assets[0]["hostname"] == "app.example.org"
+    assert "nginx" in assets[0]["technologies"] and "React" in assets[0]["technologies"]
+    assert len(probe_findings) == 2
+
+    # 3. Verify nuclei JSONL normalization, redaction, and zero third-party branding
+    nuclei_jsonl = (
+        '{"template-id":"exposed-env-file","matched-at":"https://app.example.org/.env",'
+        '"matcher-name":"env-secrets","extracted-results":["password=topsecret999"],'
+        '"info":{"name":"ProjectDiscovery Exposed Environment File","severity":"high",'
+        '"description":"Detected by nuclei scanner","classification":{"cwe-id":["CWE-538"]}}}\n'
+    )
+    tpl_findings = orch._parse_nuclei_jsonl(nuclei_jsonl, "app.example.org", "egyxos-vuln-scanner")
+    assert len(tpl_findings) == 1
+    tf = tpl_findings[0]
+    assert tf["check_id"] == "EGX-TPL-EXPOSED-ENV-FILE"
+    assert tf["raw_severity"] == "High"
+    assert tf["cwe_id"] == "CWE-538"
+    assert "topsecret999" not in tf["raw_evidence"]
+    assert "projectdiscovery" not in tf["title"].lower()
+    assert "nuclei" not in tf["description"].lower()
+
+    # 4. Verify nmap XML parsing + sensitive database port exposure detection
+    nmap_xml = """<?xml version="1.0"?>
+    <nmaprun>
+      <host>
+        <ports>
+          <port protocol="tcp" portid="80"><state state="open"/><service name="http" product="nginx" version="1.24"/></port>
+          <port protocol="tcp" portid="443"><state state="open"/><service name="https"/></port>
+          <port protocol="tcp" portid="6379"><state state="open"/><service name="redis" product="Redis" version="7.2"/></port>
+        </ports>
+      </host>
+    </nmaprun>"""
+    parsed_ports = orch._parse_nmap_xml(nmap_xml)
+    assert parsed_ports == [(80, "http", "nginx 1.24"), (443, "https", ""), (6379, "redis", "Redis 7.2")]
+
+    monkeypatch.setattr(orch, "_resolve_external_tool", lambda b: "/usr/bin/nmap" if b == "nmap" else None)
+    monkeypatch.setattr(orch, "_run_raw_binary", lambda b, a, timeout=30: nmap_xml if b == "nmap" else "")
+    transport = orch.RateLimitedHTTPTransport(rate_limit_rps=20.0)
+    try:
+        port_res = orch.run_single_module("egyxos-port-inspector", "http://127.0.0.2", transport)
+    finally:
+        transport.close()
+    port_ids = {f["check_id"] for f in port_res["findings"]}
+    assert {"EGX-PORT-001", "EGX-PORT-EXP"} <= port_ids
+
+
+def test_full_recon_command_executes_all_seven_stages(capsys) -> None:
+    """Verify 'egx recon' (and alias 'r') runs the complete 7-stage reconnaissance workflow."""
+    import json as _json
+    from app.cli import main as cli_main
+
+    assert cli_main(["r", "dvwa", "-o", "json"]) == 0
+    recon_json = _json.loads(capsys.readouterr().out)
+    assert recon_json["session"]["status"] == "COMPLETED"
+    executed = [m["module_id"] for m in recon_json["modules"]]
+    assert executed == [
+        "egyxos-recon-passive",
+        "egyxos-dns-inspector",
+        "egyxos-http-probe",
+        "egyxos-port-inspector",
+        "egyxos-tls-inspector",
+        "egyxos-header-auditor",
+        "egyxos-web-crawler",
+    ]
+
+
 def test_dashboard_ui_assets_and_overview_routes() -> None:
     """Verify new floating-sidebar dashboard UI, static assets, /console, and /api/overview ranges."""
     home = client.get("/")

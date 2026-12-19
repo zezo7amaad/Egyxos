@@ -167,14 +167,16 @@ egyxos scan dvwa --output rich
 egyxos scan dvwa --output plain
 egyxos scan dvwa --output json > assessment-result.json
 
-# Standalone short commands (aliases: s/subdomains, v/vuln-scan, h/http-audit, p/ports)
+# Standalone short commands (aliases: s/subdomains, r/recon, v/vuln-scan, h/http-audit, p/ports)
 egx sub dvwa                     # Subdomain enumeration & DNS ownership only
+egx recon dvwa                   # Complete end-to-end reconnaissance pipeline (7 stages)
 egx vuln dvwa                    # Vulnerability scan only
 egx http dvwa                    # HTTP headers, cookies & TLS audit only
 egx port dvwa                    # TCP service port scan only
 
 # Authorize an external domain outside the default lab scope with -a / --allow
-egx sub example.com -a
+egx recon example.com -a         # Full recon: subdomains -> DNS -> live HTTP -> ports -> TLS -> headers -> crawl
+egx sub example.com -a           # Subdomains only
 egx vuln https://app.example.com -a
 egx http https://app.example.com -a
 egx port app.example.com -a
@@ -250,7 +252,8 @@ Both `egx` (or `./egx` in the repo root) and `egyxos` invoke the same CLI. All s
 
 | Command | Aliases | Description |
 | :--- | :--- | :--- |
-| `egx sub <target> [-a]` | `s`, `subdomains`, `recon` | Standalone passive subdomain enumeration & DNS ownership checks |
+| `egx sub <target> [-a]` | `s`, `subdomains` | Standalone passive subdomain enumeration & DNS ownership checks |
+| `egx recon <target> [-a]` | `r`, `full-recon` | Complete 7-stage reconnaissance pipeline (subdomains, DNS, live HTTP across discovered hosts, ports, TLS, headers, crawl) |
 | `egx vuln <target> [-a]` | `v`, `vuln-scan` | Standalone vulnerability signature, exposure, and injection checks |
 | `egx http <target> [-a]` | `h`, `http-audit`, `headers` | Standalone HTTP service fingerprint, security header/cookie policy, and TLS audit |
 | `egx port <target> [-a]` | `p`, `ports`, `port-scan` | Standalone TCP service port inspection (`80, 443, 3000, 8000, 8080, 8443`) |
